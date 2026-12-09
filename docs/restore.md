@@ -21,7 +21,7 @@ Verified 2026-12-09 against `~/.hermes/plugins/` and profile symlinks.
 | Key | Used by |
 |---|---|
 | `toolbox_audio: {base_url, output_dir, voice}` | toolbox-audio |
-| `toolbox_web: {searxng_url}` | toolbox-web (default `http://127.0.0.1:8888`) |
+| `toolbox_web: {searxng_url, firecrawl_url, screenshot_dir}` | toolbox-web (defaults `http://127.0.0.1:8888`, `http://localhost:3002`, `/home/davide/Pictures/firecrawl`) |
 | `tts.provider`, `tts.<provider>.voice`, `stt.provider` | swap-audio |
 
 ## Machine services the tools depend on (outside Hermes)

@@ -1,6 +1,6 @@
 name: toolbox-web
-version: 0.1.0
-description: "Search tools over the self-hosted SearXNG instance: scoped web search (categories, engines, recency, pagination), entity facts from the Wikipedia/Wikidata infobox pair, query suggestions, and a live catalog. SearXNG must be running; no API key."
+version: 0.2.0
+description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page scrape with screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape). Backends must be running; no API key."
 author: TWW
 kind: backend
 provides_tools:
@@ -8,3 +8,7 @@ provides_tools:
   - searxng_entity
   - searxng_suggest
   - searxng_catalog
+  - firecrawl_scrape
+  - firecrawl_map
+  - firecrawl_crawl
+  - firecrawl_batch_scrape
