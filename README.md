@@ -1,0 +1,47 @@
+# toolbox
+
+Local-inference tool library + Hermes plugin skins. One repo, one category
+per directory; every category is a **self-contained Hermes plugin** (own
+`plugin.yaml`) and a **plain importable package** for other applications —
+the same files serve both.
+
+```
+hermes plugins install TheWhiteWord/toolbox#toolbox/audio
+pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolbox.audio import …
+```
+
+## What it is not
+
+- **Not an API server.** No process of ours is ever started. The inference
+  plane is llama-swap's OpenAI HTTP surface (`:8080`); pipeline logic here
+  just calls it. Toolbox_API's supervisor shape is retired for good.
+- **Not MCP.** Agents on this machine are Hermes profiles; they get tools
+  in-process via plugins. MCP would add a shim process and a protocol hop
+  for a consumer that doesn't exist. Rejected 2026-12, premise: "a second
+  agent client needs discovery" — revive only if that app appears.
+- **Not a tool hub.** Each tool gets its own toolset string (e.g.
+  `audiobook`); Hermes toggles per profile × platform. A category never
+  imports another category — a subdir install must stay self-contained.
+
+## Categories
+
+| Category | Tools | Status |
+|---|---|---|
+| `toolbox/audio` | `tts_audiobook` | active |
+| `toolbox/vision` | (only if the `auxiliary.vision` repoint probe fails) | not started |
+
+## Conventions
+
+- Logic modules carry **zero Hermes imports** (plain HTTP/filesystem) —
+  unit-testable outside Hermes, importable by any app. The plugin layer is
+  schemas + thin handlers only.
+- Stdlib only. `wave`/`io` for WAV merge, `urllib` for HTTP.
+- Ported pieces keep their provenance: `audiobook.py` logic descends from
+  `Toolbox_API/app/tools/audiobook.py` + `services/tts_qwen.py` (numpy/soundfile
+  merge replaced by a stdlib `wave` implementation).
+
+## Restore (disaster recovery)
+
+One file per machine listing every Hermes plugin and its install command
+lives at [`docs/restore.md`](docs/restore.md) — on GitHub, so a reset is a
+20-minute re-install, not archaeology.

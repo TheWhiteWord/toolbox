@@ -1,0 +1,8 @@
+[project]
+name = "toolbox"
+version = "0.1.0"
+description = "Local-inference tool library + Hermes plugin skins (audiobook, …) on llama-swap."
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["toolbox*"]
