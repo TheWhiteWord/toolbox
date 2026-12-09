@@ -26,7 +26,7 @@ nor locks it to Hermes.
 | Model lifecycle, VRAM, routing, HTTP surface | llama-swap | yes |
 | TTS/STT **providers** (spoken replies, transcription) | `swap-audio` plugin | yes |
 | ComfyUI (image gen, workflows) | comfy-mcp + comfyui skill | yes (leave last) |
-| Vision describe | built-in `vision_analyze` via `auxiliary.vision` repoint — probe before any code | pending probe |
+| Vision describe | `toolbox/vision` — curated task prompts (the per-task directives live in `tasks.py`, the single source of truth); generic image Q&A stays with built-in `vision_analyze` | yes (this repo) |
 | **Pipeline composition over swap** (audiobook chunk+merge, later voice design/clone) | **this repo** | **this project** |
 
 The rule that keeps it apart: **toolbox never becomes the only way to do
@@ -58,10 +58,14 @@ reimplement.
 - The numpy/soundfile WAV merge became a stdlib `wave` implementation (same
   behaviour, zero dependencies).
 - Old toolbox tools dropped intentionally: the STT wrapper (replaced by
-  `swap-audio` providers), comfy tools (comfy-mcp owns it),
-  `toolbox_vision_describe` (built-in `vision_analyze` covers it once
-  `auxiliary.vision` points at llama-swap; the mode→sampling map was the
-  Toolbox policy layer, deliberately not ported). `tts_synthesize` was
+  `swap-audio` providers), comfy tools (comfy-mcp owns it). The vision tool
+  was **redesigned, not dropped**: the old `mode`/`thinking` knobs made the
+  agent do sampling engineering per call — the new surface exposes only the
+  *use case* (`task` enum generated from the registry); per-task sampling
+  defaults are curated in `tasks.py` and never reach the agent. Seed tasks
+  ported from the vault `vision-understanding` templates (proven in live
+  work) + one new task (`continuity_check`, the multi-image case the user
+  named). Apps import the same registry. `tts_synthesize` was
   **reinstated as `tts_read`**: the reply-TTS provider wiring does not serve
   "read this document aloud and give me the file" — that is a cheap CPU
   artifact job (pocket_tts, one swap call, server-side chunking), distinct

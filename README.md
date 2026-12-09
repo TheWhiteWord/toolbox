@@ -28,7 +28,7 @@ pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolb
 | Category | Tools | Status |
 |---|---|---|
 | `toolbox/audio` | `tts_audiobook` (GPU clone, long narration), `tts_read` (CPU pocket_tts, read-to-file) | active |
-| `toolbox/vision` | (only if the `auxiliary.vision` repoint probe fails) | not started |
+| `toolbox/vision` | `vision_analyze_task` — curated task prompts (character sheet, setting doc, style block, OCR, continuity) over swap's vision models | active |
 
 ## Conventions
 
