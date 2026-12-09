@@ -7,12 +7,12 @@ generates from it.
 
 
 def register(ctx) -> None:
-    from .tool import SCHEMA, check_fn, handle
+    from .tool import check_fn, handle, schema
 
     ctx.register_tool(
         name="vision_analyze_task",
         toolset="vision",
-        schema=SCHEMA,
+        schema=schema(),
         handler=handle,
         check_fn=check_fn,
         emoji="👁️",

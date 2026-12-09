@@ -36,6 +36,28 @@ def _data_url(image_path: str) -> str:
     return f"data:{mime};base64,{b64}"
 
 
+def list_vision_models(base_url: str) -> list[str]:
+    """Vision-capable model ids from swap's ``GET /v1/models``, live.
+
+    Reads the perch metadata convention: a model is vision-capable when
+    ``metadata.kind == "vision"`` or ``metadata.vision`` is true (a chat
+    model can carry the flag). Models hot-added to swap (SIGHUP) appear
+    without any change here. Does not start any model.
+    """
+    try:
+        with urllib.request.urlopen(f"{base_url}/v1/models", timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception as exc:  # noqa: BLE001 - connectivity surface as VisionError
+        raise VisionError(f"cannot list models from {base_url}: {exc}") from exc
+    ids = [
+        m.get("id")
+        for m in data.get("data", [])
+        if ((m.get("meta") or {}).get("llamaswap") or {}).get("kind") == "vision"
+        or ((m.get("meta") or {}).get("llamaswap") or {}).get("vision") is True
+    ]
+    return sorted(i for i in ids if i)
+
+
 def chat(base_url: str, model: str, messages: list[dict],
          thinking: bool, max_tokens: int, timeout: int = _TIMEOUT) -> str:
     """One ``POST /v1/chat/completions``; returns the assistant text.

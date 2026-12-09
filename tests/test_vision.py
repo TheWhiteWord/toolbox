@@ -12,8 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from toolbox.vision import vision  # noqa: E402
+from toolbox.vision import tool  # noqa: E402
 from toolbox.vision.tasks import TASKS  # noqa: E402
-from toolbox.vision.tool import SCHEMA  # noqa: E402
 
 
 def test_registry_shape():
@@ -24,10 +24,54 @@ def test_registry_shape():
         assert isinstance(t.get("max_tokens", 2048), int), task_id
 
 
+def _schema_with(models):
+    """schema() under a stubbed live model list."""
+    real_list = tool.list_vision_models
+    if models is None:  # listing unreachable
+        def stub(base_url):
+            raise vision.VisionError("cannot list models from http://x: down")
+    else:
+        stub = lambda base_url: models  # noqa: E731 - local test stub
+    tool.list_vision_models = stub
+    try:
+        return tool.schema()
+    finally:
+        tool.list_vision_models = real_list
+
+
 def test_schema_generated_from_registry():
-    assert SCHEMA["parameters"]["properties"]["task"]["enum"] == list(TASKS)
+    sch = _schema_with([])
+    assert sch["parameters"]["properties"]["task"]["enum"] == list(TASKS)
     for task_id in TASKS:
-        assert f"- {task_id}:" in SCHEMA["description"]
+        assert f"- {task_id}:" in sch["description"]
+    # empty live list -> plain string model param, no enum
+    model_prop = sch["parameters"]["properties"]["model"]
+    assert model_prop["type"] == "string"
+    assert "enum" not in model_prop and "default" not in model_prop
+
+
+def test_schema_model_enum_from_live_list():
+    cfg = tool._config()
+    models = ["b-model", "a-model", cfg["model"]]
+    sch = _schema_with(models)
+    model_prop = sch["parameters"]["properties"]["model"]
+    assert model_prop["enum"] == models  # as list_vision_models returned it
+    assert model_prop["default"] == cfg["model"]
+    assert cfg["model"] in model_prop["description"]
+
+
+def test_schema_model_enum_without_config_default():
+    # default not among the live ids: enum stays the live list, no default key
+    sch = _schema_with(["a-model", "b-model"])
+    model_prop = sch["parameters"]["properties"]["model"]
+    assert model_prop["enum"] == ["a-model", "b-model"]
+    assert "default" not in model_prop
+
+
+def test_schema_model_plain_when_listing_fails():
+    sch = _schema_with(None)
+    model_prop = sch["parameters"]["properties"]["model"]
+    assert "enum" not in model_prop and "default" not in model_prop
 
 
 def _stub_chat(captured):
@@ -117,6 +161,96 @@ def test_thinking_flag_reaches_payload():
         assert "reasoning_effort" not in seen["payload"]
     finally:
         urllib.request.urlopen = orig_urlopen
+
+
+def test_list_models_tool_removed():
+    # the separate list tool is gone: the analyze tool's schema carries the ids
+    assert not hasattr(tool, "SCHEMA_MODELS") and not hasattr(tool, "handle_models")
+
+
+class _FakeResp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_list_vision_models_filters_by_metadata():
+    import urllib.request
+
+    payload = {"data": [
+        {"id": "glm46v-vision", "meta": {"llamaswap": {"kind": "vision"}}},
+        {"id": "qwen-35B-A3B", "meta": {"llamaswap": {"kind": "chat", "vision": True}}},
+        {"id": "plain-chat", "meta": {"llamaswap": {"kind": "chat"}}},
+        {"id": "no-meta"},
+        {"id": "", "meta": {"llamaswap": {"kind": "vision"}}},
+    ]}
+    orig = urllib.request.urlopen
+    urllib.request.urlopen = lambda req, timeout=None: _FakeResp(
+        json.dumps(payload).encode())
+    try:
+        assert vision.list_vision_models("http://x") == [
+            "glm46v-vision", "qwen-35B-A3B"]
+    finally:
+        urllib.request.urlopen = orig
+
+
+def test_list_vision_models_unreachable_raises():
+    import urllib.request
+
+    def fake(req, timeout=None):
+        raise OSError("connection refused")
+
+    orig = urllib.request.urlopen
+    urllib.request.urlopen = fake
+    try:
+        vision.list_vision_models("http://x")
+    except vision.VisionError as exc:
+        assert "cannot list models" in str(exc)
+    else:
+        raise AssertionError("expected VisionError")
+    finally:
+        urllib.request.urlopen = orig
+
+
+def test_handle_rejects_non_vision_model():
+    real_list = tool.list_vision_models
+    tool.list_vision_models = lambda base_url: ["glm46v-vision", "qwen-35B-A3B"]
+    try:
+        out = json.loads(tool.handle(
+            {"task": "ocr_transcribe", "images": ["x.png"], "model": "plain-chat"}))
+        assert "plain-chat" in out["error"]
+        assert "glm46v-vision" in out["error"]
+    finally:
+        tool.list_vision_models = real_list
+
+
+def test_handle_proceeds_when_model_vision_capable():
+    real_list, real_analyze = tool.list_vision_models, tool.analyze
+    tool.list_vision_models = lambda base_url: ["glm46v-vision"]
+    tool.analyze = lambda *a, **k: "STUB"
+    try:
+        out = json.loads(tool.handle({"task": "ocr_transcribe", "images": ["x.png"]}))
+        assert out == {"task": "ocr_transcribe", "text": "STUB"}
+    finally:
+        tool.list_vision_models, tool.analyze = real_list, real_analyze
+
+
+def test_handle_proceeds_when_listing_fails():
+    real_list, real_analyze = tool.list_vision_models, tool.analyze
+
+    def boom(base_url):
+        raise vision.VisionError("cannot list models from http://x: down")
+
+    tool.list_vision_models = boom
+    tool.analyze = lambda *a, **k: "STUB"
+    try:
+        out = json.loads(tool.handle(
+            {"task": "ocr_transcribe", "images": ["x.png"], "model": "anything"}))
+        assert out == {"task": "ocr_transcribe", "text": "STUB"}
+    finally:
+        tool.list_vision_models, tool.analyze = real_list, real_analyze
 
 
 if __name__ == "__main__":

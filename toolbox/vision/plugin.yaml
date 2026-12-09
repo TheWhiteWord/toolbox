@@ -1,6 +1,6 @@
 name: toolbox-vision
-version: 0.1.0
-description: "Curated image-analysis tasks on llama-swap's vision models: character sheets, setting documents, style blocks, OCR, continuity checks. No API key; swap must be running."
+version: 0.2.0
+description: "Curated image-analysis tasks on llama-swap's vision models: character sheets, setting documents, style blocks, OCR, continuity checks. The model parameter lists live vision-capable ids (perch metadata). No API key; swap must be running."
 author: TWW
 kind: backend
 provides_tools:
