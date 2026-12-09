@@ -31,16 +31,9 @@ SWAP_BASE = os.environ.get("SWAP_BASE_URL", "http://127.0.0.1:8080")
 SCHEMA = {
     "name": "tts_audiobook",
     "description": (
-        "Synthesize a long file (or long in-chat text) into a high-quality audio "
-        "file (WAV) using the local qwen3_tts clone engine — the 'audiobook' "
-        "path. Use this when you want an expressive, higher-quality read of a "
-        "longer piece (e.g. a chapter or story); use the profile's TTS "
-        "provider for short replies. Provide 'text' for text already in the "
-        "conversation, or 'input_file' for text in a file (.txt, .md, ...). "
-        "The text is split into sentence-aligned chunks, synthesized in one "
-        "consistent voice, and merged into a single WAV saved to the "
-        "configured output folder; return the output_path as MEDIA:<path> so "
-        "it plays inline. Slower than plain TTS (GPU engine, chunk-by-chunk)."
+        "High-quality audio file (WAV) from a long text — a story, chapter, or "
+        "article worth an expressive read. Slower than tts_read. Returns "
+        "output_path; deliver it as MEDIA:<path>."
     ),
     "parameters": {
         "type": "object",
@@ -51,26 +44,15 @@ SCHEMA = {
             },
             "input_file": {
                 "type": "string",
-                "description": "Path to a text file (.txt, .md, ...) to read and speak. Provide exactly one of text or input_file.",
+                "description": "Text file to speak (.txt, .md, ...). Provide exactly one of text or input_file.",
             },
             "voice": {
                 "type": "string",
-                "description": (
-                    "Voice id. Omit (or 'default') for the configured voice. "
-                    "Any clone voice registered in the swap config (e.g. "
-                    "'bella', 'clara'). Available voices: GET /v1/audio/voices."
-                ),
-            },
-            "batch_chars": {
-                "type": "integer",
-                "description": (
-                    "Optional chunk size (chars), sentence-aligned. Default "
-                    "333. Only change if you hit engine context limits."
-                ),
+                "description": "Named voice. Omit for the default.",
             },
             "title": {
                 "type": "string",
-                "description": "Optional filename hint for the saved audio (extension added automatically).",
+                "description": "Filename hint for the saved file.",
             },
         },
         "required": [],
@@ -81,15 +63,10 @@ SCHEMA = {
 SCHEMA_READ = {
     "name": "tts_read",
     "description": (
-        "Turn text into a listenable audio file (WAV) using the fast CPU "
-        "TTS engine (pocket_tts) — for 'read this to me' jobs: an article, a "
-        "document, in-chat text. Much faster and lighter than tts_audiobook "
-        "(no GPU, never evicts the local LLM) at lower narration quality. "
-        "Provide 'text' directly, or 'input_file' for a document "
-        "(.txt, .md, ...). The WAV is saved to the configured output folder; "
-        "return the output_path as MEDIA:<path> so it plays inline. Use "
-        "tts_audiobook instead for high-quality long narration (stories, "
-        "chapters) in a clone voice."
+        "Audio file (WAV) of a text read aloud — for 'read this to me' jobs: "
+        "an article, a document, in-chat text. Fast and light; prefer over "
+        "tts_audiobook unless the piece deserves an expressive read. Returns "
+        "output_path; deliver it as MEDIA:<path>."
     ),
     "parameters": {
         "type": "object",
@@ -100,19 +77,15 @@ SCHEMA_READ = {
             },
             "input_file": {
                 "type": "string",
-                "description": "Path to a text document (.txt, .md, ...) to read aloud. Provide exactly one of text or input_file.",
+                "description": "Text document to read aloud (.txt, .md, ...). Provide exactly one of text or input_file.",
             },
             "voice": {
                 "type": "string",
-                "description": (
-                    "Voice id. Omit (or 'default') for the configured voice. "
-                    "pocket_tts catalog voices (e.g. 'alba', 'anna'). "
-                    "Available voices: GET /v1/audio/voices."
-                ),
+                "description": "Named voice. Omit for the default.",
             },
             "title": {
                 "type": "string",
-                "description": "Optional filename hint for the saved audio (extension added automatically).",
+                "description": "Filename hint for the saved file.",
             },
         },
         "required": [],
@@ -217,11 +190,7 @@ def handle(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes sessi
         if not requested or str(requested).strip().lower() == "default":
             requested = cfg["voice"]
         voice_id = resolve_voice(cfg["base_url"], requested)
-        wav = synthesize_audiobook(
-            cfg["base_url"], text,
-            voice=voice_id,
-            batch_chars=int(args.get("batch_chars") or 333),
-        )
+        wav = synthesize_audiobook(cfg["base_url"], text, voice=voice_id)
         path = save_audio(Path(cfg["output_dir"]), voice_id or "default",
                           args.get("title"), wav)
         return json.dumps({

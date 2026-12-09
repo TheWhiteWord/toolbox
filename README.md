@@ -32,6 +32,12 @@ pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolb
 
 ## Conventions
 
+- **Tool descriptions are for the agent as consumer, not the developer.**
+  State what the tool does and when to pick it over its siblings — nothing
+  else. No engines, endpoints, config keys, or pipeline mechanics (the
+  agent sees params and the returned payload, nothing else). Nothing the
+  schema or a param description already says. Param descriptions: one line,
+  only what the agent must know to fill the value correctly.
 - Logic modules carry **zero Hermes imports** (plain HTTP/filesystem) —
   unit-testable outside Hermes, importable by any app. The plugin layer is
   schemas + thin handlers only.
