@@ -21,7 +21,15 @@ Verified 2026-12-09 against `~/.hermes/plugins/` and profile symlinks.
 | Key | Used by |
 |---|---|
 | `toolbox_audio: {base_url, output_dir, voice}` | toolbox-audio |
+| `toolbox_web: {searxng_url}` | toolbox-web (default `http://127.0.0.1:8888`) |
 | `tts.provider`, `tts.<provider>.voice`, `stt.provider` | swap-audio |
+
+## Machine services the tools depend on (outside Hermes)
+
+| Service | Unit | Critical config |
+|---|---|---|
+| SearXNG (`:8888`) | `/home/davide/searxng/docker-compose.yml` (docker) | `searxng/settings.yml`: json format enabled; `general.contact_url` **required** or the wikipedia/wikidata/openstreetmap engines silently fail to register |
+| firecrawl-local (`:3002`) | systemd user `firecrawl-local.service` | `FIRECRAWL_CLOUD=off`; `FIRECRAWL_CHROME_PATH=/home/davide/.local/share/flatpak/app/com.google.Chrome/current/active/files/extra/chrome` (flatpak Chrome — without it: no screenshot, no JS rendering) |
 
 ## Known gaps (not a priority, per owner 2026-12-09)
 
