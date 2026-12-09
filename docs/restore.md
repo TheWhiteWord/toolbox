@@ -9,6 +9,7 @@ Verified 2026-12-09 against `~/.hermes/plugins/` and profile symlinks.
 |---|---|---|---|
 | `toolbox-audio` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/audio` | symlink into each profile's `plugins/` dir, then `hermes -p <profile> plugins enable toolbox-audio` |
 | `toolbox-vision` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/vision` | same per-profile symlink + enable pattern |
+| `toolbox-web` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/web` | searxng tools; config key `toolbox_web.searxng_url` (default `http://127.0.0.1:8888`); new 2026-12-09, per-profile symlink + enable pending |
 | `swap-audio` | local only (no remote — see below) | copy `~/.hermes/plugins/swap-audio` (backup: `Plugins/Hermes/swap-audio` dev copy) | TTS/STT providers for all 7 profiles; symlinked per profile |
 | `obsidian-vault` | github.com/TheWhiteWord/Obsidian-Vault | `hermes plugins install TheWhiteWord/Obsidian-Vault` | per-profile symlinks |
 | `toolbox` (old, disabled) | github.com/TheWhiteWord/tts-toolbox-stream | `hermes plugins install TheWhiteWord/tts-toolbox-stream` | reference only; its `:8000` API is retired |

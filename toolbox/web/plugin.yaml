@@ -1,0 +1,10 @@
+name: toolbox-web
+version: 0.1.0
+description: "Search tools over the self-hosted SearXNG instance: scoped web search (categories, engines, recency, pagination), entity facts from the Wikipedia/Wikidata infobox pair, query suggestions, and a live catalog. SearXNG must be running; no API key."
+author: TWW
+kind: backend
+provides_tools:
+  - searxng_search
+  - searxng_entity
+  - searxng_suggest
+  - searxng_catalog
