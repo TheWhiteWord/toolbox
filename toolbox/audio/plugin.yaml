@@ -1,7 +1,8 @@
 name: toolbox-audio
-version: 0.1.0
-description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech via the qwen3_tts clone engine. No API key; swap must be running."
+version: 0.2.0
+description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech via the qwen3_tts clone engine. tts_read: fast CPU read-to-file via pocket_tts. No API key; swap must be running."
 author: TWW
 kind: backend
 provides_tools:
   - tts_audiobook
+  - tts_read

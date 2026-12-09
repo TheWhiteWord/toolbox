@@ -1,11 +1,12 @@
-"""``tts_audiobook`` agent tool: schema + handler (thin — logic in audiobook.py).
+"""``tts_audiobook`` + ``tts_read`` agent tools: schemas + handlers.
 
 Config (Hermes ``config.yaml``):
 
     toolbox_audio:
       base_url: http://127.0.0.1:8080   # llama-swap (default)
       output_dir: /home/davide/Music    # where saved audio lands
-      voice: clara                     # qwen3_tts clone voice default
+      voice: clara                     # tts_audiobook default (qwen3_tts clone)
+      voice_read: alba                 # tts_read default (pocket_tts catalog)
 """
 from __future__ import annotations
 
@@ -15,9 +16,12 @@ from pathlib import Path
 
 from .audiobook import (
     MAX_INPUT_CHARS,
+    DEFAULT_MODEL,
     SpeechError,
     list_voices,
+    read_file_text,
     save_audio,
+    speech,
     synthesize_audiobook,
 )
 
@@ -74,6 +78,48 @@ SCHEMA = {
 }
 
 
+SCHEMA_READ = {
+    "name": "tts_read",
+    "description": (
+        "Turn text into a listenable audio file (WAV) using the fast CPU "
+        "TTS engine (pocket_tts) — for 'read this to me' jobs: an article, a "
+        "document, in-chat text. Much faster and lighter than tts_audiobook "
+        "(no GPU, never evicts the local LLM) at lower narration quality. "
+        "Provide 'text' directly, or 'input_file' for a document "
+        "(.txt, .md, ...). The WAV is saved to the configured output folder; "
+        "return the output_path as MEDIA:<path> so it plays inline. Use "
+        "tts_audiobook instead for high-quality long narration (stories, "
+        "chapters) in a clone voice."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "text": {
+                "type": "string",
+                "description": "The text to read aloud. Provide exactly one of text or input_file.",
+            },
+            "input_file": {
+                "type": "string",
+                "description": "Path to a text document (.txt, .md, ...) to read aloud. Provide exactly one of text or input_file.",
+            },
+            "voice": {
+                "type": "string",
+                "description": (
+                    "Voice id. Omit (or 'default') for the configured voice. "
+                    "pocket_tts catalog voices (e.g. 'alba', 'anna'). "
+                    "Available voices: GET /v1/audio/voices."
+                ),
+            },
+            "title": {
+                "type": "string",
+                "description": "Optional filename hint for the saved audio (extension added automatically).",
+            },
+        },
+        "required": [],
+    },
+}
+
+
 def check_fn() -> bool:
     """Always dispatchable: defaults exist; the handler reports swap-unreachable
     errors clearly instead of gating at startup."""
@@ -96,10 +142,11 @@ def _config() -> dict:
         "base_url": str(block.get("base_url") or SWAP_BASE).rstrip("/"),
         "output_dir": str(block.get("output_dir") or "/home/davide/Music"),
         "voice": str(block.get("voice") or "clara"),
+        "voice_read": str(block.get("voice_read") or "alba"),
     }
 
 
-def read_input(args: dict) -> str:
+def read_input_text(args: dict) -> str:
     """Resolve text from ``text`` XOR ``input_file`` (exactly one)."""
     text = (args.get("text") or "").strip()
     input_file = (args.get("input_file") or "").strip()
@@ -108,32 +155,58 @@ def read_input(args: dict) -> str:
     if text:
         return text
     if input_file:
-        path = Path(os.path.expanduser(input_file))
-        if not path.is_file():
-            raise ValueError(f"input file not found: {input_file}")
-        try:
-            return path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise ValueError(f"cannot read {input_file}: {exc}") from exc
+        return read_file_text(input_file)
     raise ValueError("provide either 'text' (in-chat) or 'input_file' (a file)")
 
 
-def resolve_voice(base_url: str, voice: str | None) -> str:
+def resolve_voice(base_url: str, voice: str | None,
+                  model: str = DEFAULT_MODEL) -> str | None:
     """Validate a voice id against swap's live voice list; raise with the
     available ids on mismatch. ``default``/empty -> None."""
     v = (voice or "").strip().lower()
     if not v or v == "default":
         return None
-    voices = list_voices(base_url)
+    voices = list_voices(base_url, model)
     if v in [x.lower() for x in voices]:
         return v
     available = ", ".join(voices) or "default"
-    raise ValueError(f"unknown voice '{voice}'. Available voices: {available}")
+    raise ValueError(f"unknown voice '{voice}' for model {model}. "
+                     f"Available voices: {available}")
+
+
+def handle_read(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes session kwargs
+    """Fast CPU read: one swap call (pocket_tts chunks long text server-side),
+    save to output dir. No GPU, never evicts the resident LLM."""
+    try:
+        text = read_input_text(args)
+        if len(text) > MAX_INPUT_CHARS:
+            raise ValueError(
+                f"text too long: {len(text)} chars (max {MAX_INPUT_CHARS}). "
+                "Split it into smaller pieces and call again."
+            )
+        cfg = _config()
+        requested = args.get("voice")
+        if not requested or str(requested).strip().lower() == "default":
+            requested = cfg["voice_read"]
+        voice_id = resolve_voice(cfg["base_url"], requested, model="pocket_tts")
+        wav = speech(cfg["base_url"], text, model="pocket_tts", voice=voice_id)
+        path = save_audio(Path(cfg["output_dir"]), voice_id or "default",
+                          args.get("title"), wav)
+        return json.dumps({
+            "output_path": str(path),
+            "voice": voice_id or "default",
+            "chars": len(text),
+            "bytes": len(wav),
+        })
+    except SpeechError as exc:
+        return json.dumps({"error": str(exc)})
+    except Exception as exc:  # noqa: BLE001 - handler must never raise raw
+        return json.dumps({"error": str(exc)})
 
 
 def handle(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes session kwargs
     try:
-        text = read_input(args)
+        text = read_input_text(args)
         if len(text) > MAX_INPUT_CHARS:
             raise ValueError(
                 f"text too long: {len(text)} chars (max {MAX_INPUT_CHARS}). "

@@ -57,11 +57,15 @@ reimplement.
   consistency comes from one shared clone prompt per chunk.
 - The numpy/soundfile WAV merge became a stdlib `wave` implementation (same
   behaviour, zero dependencies).
-- Old toolbox tools dropped intentionally: tts_synthesize/STT wrapper
-  (replaced by `swap-audio` providers), comfy tools (comfy-mcp owns it),
+- Old toolbox tools dropped intentionally: the STT wrapper (replaced by
+  `swap-audio` providers), comfy tools (comfy-mcp owns it),
   `toolbox_vision_describe` (built-in `vision_analyze` covers it once
   `auxiliary.vision` points at llama-swap; the mode→sampling map was the
-  Toolbox policy layer, deliberately not ported).
+  Toolbox policy layer, deliberately not ported). `tts_synthesize` was
+  **reinstated as `tts_read`**: the reply-TTS provider wiring does not serve
+  "read this document aloud and give me the file" — that is a cheap CPU
+  artifact job (pocket_tts, one swap call, server-side chunking), distinct
+  from both reply-TTS (no artifact) and the audiobook (GPU, evicts the LLM).
 - Old `toolbox` plugin (`~/.hermes/plugins/toolbox`, repo `tts-toolbox-stream`)
   stays on disk, disabled, as reference. The name `toolbox` in the live
   registry is held by it — the new audio plugin ships as `toolbox-audio`.

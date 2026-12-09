@@ -12,7 +12,7 @@ from __future__ import annotations
 
 
 def register(ctx) -> None:
-    from .tool import SCHEMA, check_fn, handle
+    from .tool import SCHEMA, SCHEMA_READ, check_fn, handle, handle_read
 
     ctx.register_tool(
         name="tts_audiobook",
@@ -21,4 +21,12 @@ def register(ctx) -> None:
         handler=handle,
         check_fn=check_fn,
         emoji="📖",
+    )
+    ctx.register_tool(
+        name="tts_read",
+        toolset="tts_read",
+        schema=SCHEMA_READ,
+        handler=handle_read,
+        check_fn=check_fn,
+        emoji="🗣️",
     )

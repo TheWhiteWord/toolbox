@@ -143,7 +143,12 @@ def merge_wavs(chunks: list[bytes], silence_ms: int) -> bytes:
 
 def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
            voice: str | None = None, timeout: int = _TIMEOUT) -> bytes:
-    """One ``POST /v1/audio/speech`` call; returns WAV bytes."""
+    """One ``POST /v1/audio/speech`` call; returns WAV bytes.
+
+    Long text is fine on pocket_tts: the server chunks it at sentence
+    boundaries and concatenates into one result (audiocpp model_specs,
+    pocket_tts.md:146). No client-side split needed.
+    """
     payload: dict = {"model": model, "input": text}
     if voice:
         payload["voice"] = voice
@@ -164,6 +169,17 @@ def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
     if not content_type.startswith("audio/"):
         raise SpeechError(f"non-audio response ({content_type}): {body[:200]!r}")
     return body
+
+
+def read_file_text(path: str) -> str:
+    """Read a document (.txt, .md, ...) to text for speech."""
+    p = Path(os.path.expanduser(path))
+    if not p.is_file():
+        raise ValueError(f"input file not found: {path}")
+    try:
+        return p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from exc
 
 
 def list_voices(base_url: str, model: str = DEFAULT_MODEL) -> list[str]:
