@@ -55,8 +55,10 @@ def test_analyze_composes_prompt_and_images(tmp_path=None):
         call = captured[0]
         content = call["messages"][0]["content"]
         assert content[0]["type"] == "text"
-        assert content[0]["text"].startswith("focus on the credit block")
-        assert "Transcribe ALL text" in content[0]["text"]
+        text = content[0]["text"]
+        assert "Transcribe ALL text" in text
+        assert text.endswith(
+            "Additional instruction for this case: focus on the credit block")
         assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
         assert call["thinking"] is False  # ocr default
     finally:

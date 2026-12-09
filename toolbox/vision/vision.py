@@ -94,7 +94,10 @@ def analyze(base_url: str, task_id: str, images: list[str], *,
 
     prompt = task["prompt"]
     if instruction:
-        prompt = f"{instruction.strip()}\n\n{prompt}"
+        # Addendum last, labeled: instruction-first composition makes the
+        # model treat the instruction as content to transcribe (verified
+        # live on ocr_transcribe) — the task prompt must open the turn.
+        prompt = f"{prompt}\n\nAdditional instruction for this case: {instruction.strip()}"
 
     messages = [{
         "role": "user",
