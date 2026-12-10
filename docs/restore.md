@@ -3,13 +3,48 @@
 Every Hermes plugin on theww's machine, its source, and install command.
 Lives in this repo so it is on GitHub when the PC needs a reset.
 
-Verified 2026-12-09 against `~/.hermes/plugins/` and profile symlinks.
+Verified 2026-12-09 against `~/.hermes/plugins/` and profile symlinks;
+plugin convention added 2026-12-10.
+
+## Plugin install convention (owner, 2026-12-10)
+
+Plugins are installed **once, in the main profile** (the system owner —
+it must be aware of everything available) and exposed to other profiles
+by **symlink**. One copy per machine; `hermes plugins update <name>`
+updates every profile at once. Never install per-profile copies.
+
+```bash
+# 1. install once — in the main profile, never with -p
+hermes plugins install <source>#<subdir>
+
+# 2. expose it to a profile: symlink the main install in
+ln -s ~/.hermes/plugins/<name> ~/.hermes/profiles/<profile>/plugins/<name>
+
+# 3. enable it for that profile
+hermes -p <profile> plugins enable <name>
+```
+
+If the profile already has a copy (old pattern), remove it first —
+verify it holds nothing unique, then swap:
+
+```bash
+rm -rf ~/.hermes/profiles/<profile>/plugins/<name>
+ln -s ~/.hermes/plugins/<name> ~/.hermes/profiles/<profile>/plugins/<name>
+hermes -p <profile> plugins enable <name>   # the swap resets enablement
+```
+
+Done example (toolbox-web → researcher, 2026-12-10):
+
+```bash
+ln -s ~/.hermes/plugins/toolbox-web ~/.hermes/profiles/researcher/plugins/toolbox-web
+hermes -p researcher plugins enable toolbox-web
+```
 
 | Plugin | Source | Install | Notes |
 |---|---|---|---|
 | `toolbox-audio` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/audio` | symlink into each profile's `plugins/` dir, then `hermes -p <profile> plugins enable toolbox-audio` |
 | `toolbox-vision` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/vision` | same per-profile symlink + enable pattern |
-| `toolbox-web` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/web` | searxng tools; config key `toolbox_web.searxng_url` (default `http://127.0.0.1:8888`); new 2026-12-09, per-profile symlink + enable pending |
+| `toolbox-web` | this repo | `hermes plugins install TheWhiteWord/toolbox#toolbox/web` | v0.2.0 (search + extraction tools); main-profile install symlinked to `researcher` 2026-12-10; config key `toolbox_web: {searxng_url, firecrawl_url, screenshot_dir}` |
 | `swap-audio` | local only (no remote — see below) | copy `~/.hermes/plugins/swap-audio` (backup: `Plugins/Hermes/swap-audio` dev copy) | TTS/STT providers for all 7 profiles; symlinked per profile |
 | `obsidian-vault` | github.com/TheWhiteWord/Obsidian-Vault | `hermes plugins install TheWhiteWord/Obsidian-Vault` | per-profile symlinks |
 | `toolbox` (old, disabled) | github.com/TheWhiteWord/tts-toolbox-stream | `hermes plugins install TheWhiteWord/tts-toolbox-stream` | reference only; its `:8000` API is retired |
