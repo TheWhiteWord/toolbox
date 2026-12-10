@@ -1,5 +1,5 @@
 name: toolbox-web
-version: 0.2.0
+version: 0.3.0
 description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page scrape with screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape). Backends must be running; no API key."
 author: TWW
 kind: backend
