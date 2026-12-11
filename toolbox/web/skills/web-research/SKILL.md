@@ -1,13 +1,18 @@
 ---
 name: web-research
-description: |
-  Live-web research over the local toolbox-web tools: scoped keyword search
-  (SearXNG), entity facts (Wikipedia/Wikidata), query suggestions, page
-  extraction, site mapping and crawling (Firecrawl Local), and the
-  deep-research workflow for report-scale synthesis. Use for any web
-  research task — finding sources, reading pages, gathering material, or
-  producing a cited analytical report on behalf of another agent. Not for
-  local files or questions answerable from what is already in context.
+description: Web research task — finding sources, reading pages, gathering material, or producing a cited analytical report with toolbox-web tools.
+metadata:
+  hermes:
+    tags:
+      - keyword search 
+      - entity facts, 
+      - query suggestions 
+      - page extraction 
+      - site mapping 
+      - crawling 
+      - deep-research workflow
+    related_skills: [obsidian-vault, arvix, youtube-content, xurl ]
+    category: research
 ---
 
 # Web research
