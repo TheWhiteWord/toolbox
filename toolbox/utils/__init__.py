@@ -2,8 +2,8 @@
 
 Today that is llama-swap's audio: ``pocket_tts`` and ``qwen3_tts`` register as
 TTS providers, ``qwen3_asr`` as a transcription provider. Nothing here adds an
-agent tool — the surface is Hermes's own ``tts.provider`` / ``stt.provider``
-picker, and the agents keep using the built-in speech tools.
+agent tool — the agents keep using the built-in speech tools, and the surface
+is Hermes's own ``tts.provider`` / ``stt.provider``.
 
 That is why this is a separate category from ``toolbox/audio``: installing
 audio tools and replacing the machine's voice are two different decisions, and
@@ -15,13 +15,15 @@ call time.
 
     base_url            llama-swap   ("" -> env SWAP_BASE_URL /
                                       SWAP_AUDIO_BASE_URL, then loopback)
+    tts_model           what Hermes should speak through, once applied
     voice_<tts model>   that model's voice  ("" -> tts.<model>.voice, then the
                                       model's default: eve / bella)
-    stt_model           which transcription model registers
+    stt_model           what Hermes should transcribe through
 
-Which TTS model *runs* is ``tts.provider``, set from ``hermes tools`` — it
-lists these providers. It lists no plugin STT provider (its rows are built
-in), so ``stt_model`` exists as the only in-plugin control there.
+``tts_model`` / ``stt_model`` are *intent*: ``hermes utils`` writes them into
+Hermes' own config, and nothing writes at load. The native picker offers only a
+provider it can select, so once you switch away from a swap model the plugin's
+providers stop being offered and the way back is this command.
 
 A voice set here wins over ``tts.<model>.voice``; leaving it empty keeps
 Hermes's own value authoritative, so the two never fight silently. The
@@ -35,6 +37,41 @@ import logging
 from .swap import default_base
 
 logger = logging.getLogger(__name__)
+
+_SETTING_KEYS = ("tts_model", "stt_model")
+
+
+def _settings(get) -> dict:
+    """Every setting this plugin acts on, resolved through ``ctx.get_config``."""
+    from .models import TTS_MODELS, tts_voice_key
+
+    keys = list(_SETTING_KEYS) + [tts_voice_key(m) for m in TTS_MODELS]
+    return {key: str(get(key, "") or "").strip() for key in keys}
+
+
+def _cli_setup(parser) -> None:
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Show what would change and write nothing")
+
+
+def _cli_handler(args, get) -> int:
+    """``hermes utils``: write the plugin's choices into Hermes' own config."""
+    from . import apply
+
+    moved, error = apply.run(_settings(get),
+                             dry_run=bool(getattr(args, "dry_run", False)))
+    if error:
+        print(f"toolbox-utils: {error}")
+        return 1
+    if not moved:
+        print("toolbox-utils: Hermes config already matches these settings")
+        return 0
+    dry = bool(getattr(args, "dry_run", False))
+    for path, current, value in moved:
+        print(f"  {'would set' if dry else 'set'} {path}: {current!r} -> {value!r}")
+    print("toolbox-utils: dry run, nothing written" if dry
+          else "toolbox-utils: Hermes config updated")
+    return 0
 
 
 def register(ctx) -> None:
@@ -54,6 +91,7 @@ def register(ctx) -> None:
     voices = {model_id: str(get(tts_voice_key(model_id), "") or "").strip()
               for model_id in TTS_MODELS}
     stt_model = str(get("stt_model", "") or "").strip()
+
     # Deselecting the model Hermes is configured to use would stop STT working
     # with no other sign, so say it once at load instead.
     configured_stt = providers.core_provider("stt")
@@ -61,7 +99,7 @@ def register(ctx) -> None:
             and configured_stt != stt_model):
         logger.warning(
             "toolbox-utils: stt.provider is %r but stt_model is %r, so %r will "
-            "not register and Hermes will not use it. Make the two agree.",
+            "not register and Hermes will not use it. Run `hermes utils`.",
             configured_stt, stt_model, configured_stt)
 
     for provider in providers.all_providers(base_url, voices, stt_model):
@@ -69,3 +107,15 @@ def register(ctx) -> None:
             ctx.register_transcription_provider(provider)
         else:
             ctx.register_tts_provider(provider)
+
+    ctx.register_cli_command(
+        name="utils",
+        help="Write toolbox-utils' TTS/STT model choices into Hermes' own config",
+        setup_fn=_cli_setup,
+        handler_fn=lambda args: _cli_handler(args, get),
+        description=(
+            "Applies tts_model / stt_model / voice settings to tts.provider, "
+            "stt.provider and tts.<model>.voice. Use it to reclaim the swap "
+            "provider after the native picker switched away."
+        ),
+    )

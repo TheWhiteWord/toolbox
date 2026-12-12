@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from toolbox.utils import swap  # noqa: E402
+from toolbox.utils import apply, swap  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[1] / "toolbox/utils/plugin.yaml"
 TMP = Path("/tmp")
@@ -245,11 +245,44 @@ def test_manifest_mirrors_the_model_registry():
     # a voice picker exists for every TTS model and for nothing else
     voice_keys = {k for k in schema if k.startswith("voice_")}
     assert voice_keys == {tts_voice_key(m) for m in TTS_MODELS}
-    # the STT picker mirrors the STT registry, default included
+    # the model pickers mirror the registries, defaults included
     assert schema["stt_model"]["choices"] == list(STT_MODELS)
     assert schema["stt_model"]["default"] in STT_MODELS
+    assert schema["tts_model"]["choices"] == list(TTS_MODELS)
+    assert schema["tts_model"]["default"] in TTS_MODELS
     # models are addressed by their swap ids
     assert all(m.islower() for m in list(TTS_MODELS) + list(STT_MODELS))
+
+
+def test_desired_maps_settings_to_core_paths():
+    from toolbox.utils.models import TTS_MODELS
+
+    # defaults: both models, no voice, so nothing about existing voices moves
+    assert apply.desired({"tts_model": "pocket_tts", "stt_model": "qwen3_asr"}) == {
+        "tts.provider": "pocket_tts", "stt.provider": "qwen3_asr"}
+    # an explicit voice is pushed too, so Hermes' own view agrees
+    assert apply.desired({"tts_model": "qwen3_tts", "voice_qwen3_tts": "clara"}) == {
+        "tts.provider": "qwen3_tts", "tts.qwen3_tts.voice": "clara"}
+    # empty, unknown and missing values are skipped, never written as blanks
+    assert apply.desired({}) == {}
+    assert apply.desired({"tts_model": "nope", "stt_model": "nope"}) == {}
+    assert apply.desired({"tts_model": "pocket_tts", "voice_pocket_tts": " "}) == {
+        "tts.provider": "pocket_tts"}
+    # every registered model can be selected
+    for model_id in TTS_MODELS:
+        assert apply.desired({"tts_model": model_id})["tts.provider"] == model_id
+
+
+def test_changes_reports_only_what_would_move():
+    wanted = {"tts.provider": "qwen3_tts", "stt.provider": "qwen3_asr"}
+    cfg = {"tts": {"provider": "pocket_tts"}, "stt": {"provider": "qwen3_asr"}}
+    assert apply.changes(cfg, wanted) == [("tts.provider", "pocket_tts", "qwen3_tts")]
+    # already correct -> nothing to write (so a rerun is a no-op)
+    aligned = {"tts": {"provider": "qwen3_tts"}, "stt": {"provider": "qwen3_asr"}}
+    assert apply.changes(aligned, wanted) == []
+    # a missing section reads as None rather than raising
+    assert apply.changes({}, {"tts.provider": "pocket_tts"}) == [
+        ("tts.provider", None, "pocket_tts")]
 
 
 def test_manifest_declares_no_tools_and_a_safe_config_key():

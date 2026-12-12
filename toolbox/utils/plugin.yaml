@@ -1,6 +1,6 @@
 manifest_version: 2
 name: toolbox-utils
-version: 0.3.0
+version: 0.4.0
 description: "Local TTS (pocket_tts on CPU, qwen3_tts on GPU) and STT (qwen3_asr) for Hermes itself, served by llama-swap's audio models. Registers providers, not agent tools: select them with tts.provider / stt.provider. No API key; swap must be running."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
@@ -15,6 +15,13 @@ config_schema:
     type: str
     default: ""
     description: "llama-swap base URL. Empty uses SWAP_BASE_URL, then SWAP_AUDIO_BASE_URL, then http://127.0.0.1:8080."
+  tts_model:
+    type: str
+    default: pocket_tts
+    choices:
+      - pocket_tts
+      - qwen3_tts
+    description: "TTS model this plugin asks Hermes to use. Run `hermes utils` to write it into tts.provider."
   voice_pocket_tts:
     type: str
     default: ""
@@ -58,4 +65,4 @@ config_schema:
     default: "qwen3_asr"
     choices:
       - qwen3_asr
-    description: "Transcription model. Hermes has no plugin picker for STT, so this is the list; it must match stt.provider."
+    description: "Transcription model. Run `hermes utils` to write it into stt.provider."
