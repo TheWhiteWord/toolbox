@@ -173,7 +173,7 @@ def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
 
 def read_file_text(path: str) -> str:
     """Read a document (.txt, .md, ...) to text for speech."""
-    p = Path(os.path.expanduser(path))
+    p = Path(path).expanduser()
     if not p.is_file():
         raise ValueError(f"input file not found: {path}")
     try:

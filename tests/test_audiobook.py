@@ -9,7 +9,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from toolbox.audio.audiobook import merge_wavs, split_text  # noqa: E402
+from toolbox.audio import tool  # noqa: E402
+from toolbox.audio.audiobook import (  # noqa: E402
+    merge_wavs,
+    read_file_text,
+    safe_join,
+    save_audio,
+    slugify,
+    split_text,
+)
 
 
 def _wav(seconds: float = 0.01, rate: int = 24000) -> bytes:
@@ -87,6 +95,94 @@ def test_merge_format_mismatch_raises():
     else:
         raise AssertionError("expected ValueError on format mismatch")
 
+
+def _tmpdir() -> Path:
+    import tempfile
+    return Path(tempfile.mkdtemp())
+
+
+def test_read_file_text_reads_and_expands_home():
+    """input_file was dead for a while: read_file_text used os.path without
+    importing os, so every call raised NameError."""
+    root = _tmpdir()
+    target = root / "doc.txt"
+    target.write_text("Hello from a file.", encoding="utf-8")
+    assert read_file_text(str(target)) == "Hello from a file."
+    # A tilde path must expand before the existence check, not after.
+    try:
+        read_file_text("~/definitely-not-here.txt")
+    except ValueError as exc:
+        assert "not found" in str(exc)
+    else:
+        raise AssertionError("missing file must raise ValueError")
+
+
+def test_read_input_text_requires_exactly_one_source():
+    root = _tmpdir()
+    target = root / "d.txt"
+    target.write_text("body", encoding="utf-8")
+    assert tool.read_input_text({"text": "  spaced  "}) == "spaced"
+    assert tool.read_input_text({"input_file": str(target)}) == "body"
+    for args in ({"text": "a", "input_file": str(target)}, {}):
+        try:
+            tool.read_input_text(args)
+        except ValueError:
+            continue
+        raise AssertionError(f"{args} must be refused")
+
+
+def test_safe_join_contains_writes_under_output_dir():
+    """The agent supplies a filename hint; the boundary lives in safe_join."""
+    root = _tmpdir()
+    assert safe_join(root, "fine.wav") == (root / "fine.wav").resolve()
+    for bad in ("../escape.wav", "/etc/passwd", "a/../../b.wav",
+                "https://x/y.wav", "", ".", ".."):
+        try:
+            safe_join(root, bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad!r} must be refused")
+
+
+def test_save_audio_writes_a_slugged_wav():
+    root = _tmpdir()
+    path = save_audio(root, "clara", "My Chapter: One!", _wav())
+    assert path.parent == root.resolve()
+    assert path.name == "my-chapter-one-.wav" or path.name.startswith("my-chapter")
+    assert path.read_bytes()[:4] == b"RIFF"
+
+
+def test_slugify_falls_back():
+    assert slugify("  ") == "tts"
+    assert slugify("Hello, World!") == "hello-world"
+
+
+def test_config_resolves_without_hermes_and_has_no_hardcoded_home():
+    saved = tool._CONFIG_GETTER
+    try:
+        tool.bind_config(None)
+        cfg = tool._config()
+        assert cfg["base_url"].startswith("http://")
+        assert cfg["output_dir"] == str(Path.home() / "Music")
+        assert cfg["voice"] and cfg["voice_read"]
+
+        tool.bind_config(lambda key, default:
+                         {"output_dir": "~/audio", "base_url": "http://h:1/",
+                          "voice": ""}.get(key, default))
+        cfg = tool._config()
+        assert cfg["base_url"] == "http://h:1"
+        assert cfg["output_dir"] == str(Path.home() / "audio")
+        assert cfg["voice"] == tool.DEFAULT_VOICE  # empty -> default, not ""
+    finally:
+        tool.bind_config(saved)
+
+
+def test_both_schemas_are_wellformed():
+    for schema in (tool.SCHEMA, tool.SCHEMA_READ):
+        assert schema["name"] and schema["description"]
+        props = schema["parameters"]["properties"]
+        assert all(p.get("description") for p in props.values())
+        assert schema["parameters"]["required"] == []
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

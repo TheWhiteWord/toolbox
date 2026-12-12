@@ -1,0 +1,104 @@
+# toolbox-audio
+
+Two text-to-speech tools over **llama-swap**'s OpenAI-style audio endpoint.
+Both write a WAV to disk and return its path; the agent delivers it as
+`MEDIA:<path>`. No API key, no separate server — swap must be running.
+
+| Tool | Model | Shape of the job |
+|---|---|---|
+| `tts_audiobook` | `qwen3_tts` (GPU clone engine) | Long text, expressive read. Slow. |
+| `tts_read` | `pocket_tts` (CPU) | "Read this to me". Fast, never evicts the resident LLM. |
+
+## Files
+
+| File | Contents |
+|---|---|
+| `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
+| `__init__.py` | `register(ctx)`: binds the config resolver, registers the two tools |
+| `tool.py` | the two schemas, their handlers, input resolution, voice validation, config |
+| `audiobook.py` | the logic: sentence-aligned chunking, WAV merge, HTTP, safe saving |
+
+`audiobook.py` imports no Hermes code and no third-party package — plain
+`urllib`, `wave`, `json`. It is importable and testable without Hermes.
+
+## Data flow
+
+```
+agent → registry.dispatch
+      → tool.handle / tool.handle_read
+           read_input_text()        text XOR input_file
+           _config()                base_url, output_dir, voice defaults
+           resolve_voice()          GET /v1/audio/voices, fail listing the ids
+      → audiobook.synthesize_audiobook()      tts_audiobook
+           split_text()            sentence-aligned chunks, ≤333 chars
+           speech() × N            POST /v1/audio/speech per chunk
+           merge_wavs()            concat + 150 ms of silence between chunks
+        audiobook.speech()         tts_read: ONE call, server chunks internally
+      → audiobook.save_audio()     safe_join + slugified filename under output_dir
+      → json.dumps({output_path, voice, chars, bytes})
+```
+
+The two handlers differ only in which synthesis path they take; everything
+else — input, config, voice, saving, error shaping — is shared behaviour.
+
+Errors are data: both handlers catch `SpeechError` and everything else, and
+return `{"error": "..."}`. Nothing raises out of a handler.
+
+## Configuration
+
+Set via `hermes plugins config toolbox-audio` (declared in `plugin.yaml`,
+stored at `plugins.entries.toolbox-audio.settings.*`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `base_url` | `http://127.0.0.1:8080` | llama-swap base; env fallback `SWAP_BASE_URL` |
+| `output_dir` | `""` | empty → `~/Music`, resolved per call; `~` is expanded |
+| `voice` | `clara` | default voice for `tts_audiobook` |
+| `voice_read` | `alba` | default voice for `tts_read` |
+
+Limits that are code, not config: input capped at 20 000 characters
+(`MAX_INPUT_CHARS`), audiobook chunks at 333 characters, 150 ms of silence
+between chunks, and a 600 s timeout per chunk.
+
+## Testing
+
+```bash
+python3 tests/test_audiobook.py
+```
+
+Covers chunking (paragraph → sentence → word → oversized word), WAV merge and
+format-mismatch refusal, `read_file_text`, the `text` XOR `input_file` rule,
+`safe_join` traversal refusal, `save_audio`, slug fallback, config resolution
+with the resolver unbound, and both schemas. No network, no swap.
+
+## Install and verify
+
+```bash
+hermes plugins install "file:///mnt/AI/Projects/toolbox#toolbox/audio" --force --enable
+hermes plugins validate toolbox-audio
+diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-audio toolbox/audio
+```
+
+The install clones from git HEAD, so **commit before installing**. `--force`
+keeps files the source no longer has, so remove deleted files from the
+installed copy by hand; the `diff` reports them as `Only in …`.
+
+## Deliberate choices
+
+- **Chunks are synthesized sequentially.** The model is one process behind
+  swap, so parallel chunks would queue at best and thrash at worst.
+  Parallelize only against a measured slow render.
+- **Only `tts_audiobook` splits client-side.** It needs control of the pause
+  between chunks; `tts_read` sends the text whole because the server already
+  chunks at sentence boundaries and returns one WAV.
+- **Voice ids are validated against the live `/v1/audio/voices` list** before
+  synthesis, so a wrong voice fails immediately and lists the valid ids
+  instead of dying mid-render.
+- **The agent supplies only a filename hint.** `safe_join` refuses traversal,
+  absolute paths and URLs, so `output_dir` is a real boundary.
+- **No post-processing.** No normalisation, fade, resampling or MP3 — bytes
+  from swap are written as they arrive.
+- **`check_fn` returns `True` unconditionally** so the tools are always
+  listed; an unreachable swap is reported by the handler with the URL it
+  tried.
+- **One toolset per tool**, so Hermes can toggle them per profile and platform.

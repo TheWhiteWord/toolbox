@@ -1,12 +1,14 @@
 """``tts_audiobook`` + ``tts_read`` agent tools: schemas + handlers.
 
-Config (Hermes ``config.yaml``):
+Settings come from the plugin's ``config_schema`` through ``ctx.get_config``;
+the resolver is bound at registration (:func:`bind_config`), so ``register()``
+stays the only place that touches Hermes. Unbound — unit tests, other
+applications — the env-var fallback and the defaults below apply.
 
-    toolbox_audio:
-      base_url: http://127.0.0.1:8080   # llama-swap (default)
-      output_dir: /home/davide/Music    # where saved audio lands
-      voice: clara                     # tts_audiobook default (qwen3_tts clone)
-      voice_read: alba                 # tts_read default (pocket_tts catalog)
+    base_url     llama-swap                (env SWAP_BASE_URL)
+    output_dir   where saved audio lands   ("" -> ~/Music)
+    voice        tts_audiobook default     (qwen3_tts clone)
+    voice_read   tts_read default          (pocket_tts catalog)
 """
 from __future__ import annotations
 
@@ -25,8 +27,23 @@ from .audiobook import (
     synthesize_audiobook,
 )
 
-CONFIG_KEY = "toolbox_audio"
 SWAP_BASE = os.environ.get("SWAP_BASE_URL", "http://127.0.0.1:8080")
+DEFAULT_VOICE = "clara"
+DEFAULT_VOICE_READ = "alba"
+
+
+def default_output_dir() -> str:
+    """Where audio lands when ``output_dir`` is not configured."""
+    return str(Path.home() / "Music")
+
+
+_CONFIG_GETTER = None
+
+
+def bind_config(getter) -> None:
+    """Bind a ``(key, default) -> value`` resolver at registration time."""
+    global _CONFIG_GETTER
+    _CONFIG_GETTER = getter
 
 SCHEMA = {
     "name": "tts_audiobook",
@@ -100,22 +117,27 @@ def check_fn() -> bool:
 
 
 def _config() -> dict:
-    """Read the ``toolbox_audio:`` block from Hermes config.yaml; defaults
-    when missing/broken (handler surfaces real errors at call time)."""
-    base = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-    try:
-        import yaml
+    """Resolved settings for one call. Never raises: a broken or absent config
+    falls through to the env/defaults, and the handler reports real backend
+    errors at call time."""
+    def get(key, default):
+        getter = _CONFIG_GETTER
+        if getter is None:
+            return default
+        try:
+            value = getter(key, default)
+        except Exception:  # noqa: BLE001 - config must not raise at call time
+            return default
+        return default if value is None else value
 
-        data = yaml.safe_load(
-            (base / "config.yaml").read_text(encoding="utf-8")) or {}
-        block = data.get(CONFIG_KEY) or {}
-    except Exception:  # noqa: BLE001 - unreadable config -> defaults
-        block = {}
+    output_dir = str(get("output_dir", "") or "").strip()
     return {
-        "base_url": str(block.get("base_url") or SWAP_BASE).rstrip("/"),
-        "output_dir": str(block.get("output_dir") or "/home/davide/Music"),
-        "voice": str(block.get("voice") or "clara"),
-        "voice_read": str(block.get("voice_read") or "alba"),
+        "base_url": str(get("base_url", SWAP_BASE)).rstrip("/"),
+        "output_dir": (str(Path(output_dir).expanduser()) if output_dir
+                       else default_output_dir()),
+        "voice": str(get("voice", DEFAULT_VOICE) or DEFAULT_VOICE),
+        "voice_read": str(get("voice_read", DEFAULT_VOICE_READ)
+                          or DEFAULT_VOICE_READ),
     }
 
 

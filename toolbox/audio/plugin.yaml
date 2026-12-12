@@ -1,8 +1,32 @@
+manifest_version: 2
 name: toolbox-audio
-version: 0.2.0
+version: 0.3.0
 description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech via the qwen3_tts clone engine. tts_read: fast CPU read-to-file via pocket_tts. No API key; swap must be running."
 author: TWW
+homepage: "https://github.com/TheWhiteWord/toolbox"
+tags:
+  - audio
+  - tts
+  - audiobook
+  - speech
 kind: backend
 provides_tools:
   - tts_audiobook
   - tts_read
+config_schema:
+  base_url:
+    type: str
+    default: "http://127.0.0.1:8080"
+    description: "llama-swap base URL; env fallback SWAP_BASE_URL."
+  output_dir:
+    type: str
+    default: ""
+    description: "Where saved WAVs land. Empty = ~/Music."
+  voice:
+    type: str
+    default: "clara"
+    description: "Default voice for tts_audiobook (qwen3_tts clone catalog)."
+  voice_read:
+    type: str
+    default: "alba"
+    description: "Default voice for tts_read (pocket_tts catalog)."
