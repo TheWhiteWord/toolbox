@@ -9,6 +9,10 @@ applications — the env-var fallback and the defaults below apply.
     output_dir   where saved audio lands   ("" -> ~/Music)
     voice        tts_audiobook default     (qwen3_tts clone)
     voice_read   tts_read default          (pocket_tts catalog)
+
+An unset voice falls back to the voice already configured for Hermes's own
+speech (``tts.pocket_tts.voice`` / ``tts.qwen3_tts.voice``), then to the
+constants below — one place to set a voice, not two.
 """
 from __future__ import annotations
 
@@ -38,12 +42,24 @@ def default_output_dir() -> str:
 
 
 _CONFIG_GETTER = None
+_CORE_GETTER = None
 
 
 def bind_config(getter) -> None:
     """Bind a ``(key, default) -> value`` resolver at registration time."""
     global _CONFIG_GETTER
     _CONFIG_GETTER = getter
+
+
+def bind_core_config(getter) -> None:
+    """Bind a reader for core Hermes config paths (``tts.pocket_tts.voice``).
+
+    Used only as a voice fallback, so a plugin setting always wins and an
+    existing Hermes speech preference is honoured instead of silently
+    replaced by our default.
+    """
+    global _CORE_GETTER
+    _CORE_GETTER = getter
 
 SCHEMA = {
     "name": "tts_audiobook",
@@ -135,10 +151,27 @@ def _config() -> dict:
         "base_url": str(get("base_url", SWAP_BASE)).rstrip("/"),
         "output_dir": (str(Path(output_dir).expanduser()) if output_dir
                        else default_output_dir()),
-        "voice": str(get("voice", DEFAULT_VOICE) or DEFAULT_VOICE),
-        "voice_read": str(get("voice_read", DEFAULT_VOICE_READ)
-                          or DEFAULT_VOICE_READ),
+        "voice": _voice(get("voice", None), "qwen3_tts", DEFAULT_VOICE),
+        "voice_read": _voice(get("voice_read", None), "pocket_tts",
+                             DEFAULT_VOICE_READ),
     }
+
+
+def _voice(configured, provider: str, fallback: str) -> str:
+    """Precedence: this plugin's setting, then Hermes's own speech config
+    (``tts.<provider>.voice``), then our constant."""
+    value = str(configured or "").strip()
+    if value:
+        return value
+    core = _CORE_GETTER
+    if core is not None:
+        try:
+            inherited = str(core(f"tts.{provider}.voice", "") or "").strip()
+        except Exception:  # noqa: BLE001 - a core read must not raise
+            inherited = ""
+        if inherited:
+            return inherited
+    return fallback
 
 
 def read_input_text(args: dict) -> str:

@@ -24,9 +24,9 @@ config_schema:
     description: "Where saved WAVs land. Empty = ~/Music."
   voice:
     type: str
-    default: "clara"
-    description: "Default voice for tts_audiobook (qwen3_tts clone catalog)."
+    default: ""
+    description: "tts_audiobook voice (qwen3_tts). Empty inherits tts.qwen3_tts.voice from Hermes config, then clara."
   voice_read:
     type: str
-    default: "alba"
-    description: "Default voice for tts_read (pocket_tts catalog)."
+    default: ""
+    description: "tts_read voice (pocket_tts). Empty inherits tts.pocket_tts.voice from Hermes config, then alba."

@@ -177,6 +177,41 @@ def test_config_resolves_without_hermes_and_has_no_hardcoded_home():
         tool.bind_config(saved)
 
 
+def test_voice_precedence_plugin_then_core_then_constant():
+    saved_config, saved_core = tool._CONFIG_GETTER, tool._CORE_GETTER
+    core = {"tts.pocket_tts.voice": "eve", "tts.qwen3_tts.voice": "bella"}
+    core_get = lambda key, default: core.get(key, default)  # noqa: E731
+    try:
+        tool.bind_core_config(core_get)
+
+        # No plugin setting: the core preference wins over our constant.
+        tool.bind_config(None)
+        cfg = tool._config()
+        assert cfg["voice_read"] == "eve"
+        assert cfg["voice"] == "bella"
+
+        # A plugin setting wins over the core preference.
+        tool.bind_config(lambda key, default: {"voice_read": "jean"}.get(key, default))
+        assert tool._config()["voice_read"] == "jean"
+        assert tool._config()["voice"] == "bella"
+
+        # Absent key on both sides: our constant, never an empty string.
+        tool.bind_core_config(None)
+        tool.bind_config(None)
+        cfg = tool._config()
+        assert cfg["voice_read"] == tool.DEFAULT_VOICE_READ
+        assert cfg["voice"] == tool.DEFAULT_VOICE
+
+        # A raising core reader is not allowed to break a call.
+        def boom(key, default):
+            raise RuntimeError("config unavailable")
+        tool.bind_core_config(boom)
+        assert tool._config()["voice_read"] == tool.DEFAULT_VOICE_READ
+    finally:
+        tool.bind_config(saved_config)
+        tool.bind_core_config(saved_core)
+
+
 def test_both_schemas_are_wellformed():
     for schema in (tool.SCHEMA, tool.SCHEMA_READ):
         assert schema["name"] and schema["description"]

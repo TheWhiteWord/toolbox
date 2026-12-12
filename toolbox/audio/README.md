@@ -27,7 +27,8 @@ Both write a WAV to disk and return its path; the agent delivers it as
 agent → registry.dispatch
       → tool.handle / tool.handle_read
            read_input_text()        text XOR input_file
-           _config()                base_url, output_dir, voice defaults
+           _config()                base_url, output_dir, voice resolution
+           _voice()                 setting → core tts.<provider>.voice → constant
            resolve_voice()          GET /v1/audio/voices, fail listing the ids
       → audiobook.synthesize_audiobook()      tts_audiobook
            split_text()            sentence-aligned chunks, ≤333 chars
@@ -53,8 +54,8 @@ stored at `plugins.entries.toolbox-audio.settings.*`):
 |---|---|---|
 | `base_url` | `http://127.0.0.1:8080` | llama-swap base; env fallback `SWAP_BASE_URL` |
 | `output_dir` | `""` | empty → `~/Music`, resolved per call; `~` is expanded |
-| `voice` | `clara` | default voice for `tts_audiobook` |
-| `voice_read` | `alba` | default voice for `tts_read` |
+| `voice` | `clara` | default voice for `tts_audiobook`; empty inherits `tts.qwen3_tts.voice` |
+| `voice_read` | `alba` | default voice for `tts_read`; empty inherits `tts.pocket_tts.voice` |
 
 Limits that are code, not config: input capped at 20 000 characters
 (`MAX_INPUT_CHARS`), audiobook chunks at 333 characters, 150 ms of silence
@@ -94,6 +95,11 @@ installed copy by hand; the `diff` reports them as `Only in …`.
 - **Voice ids are validated against the live `/v1/audio/voices` list** before
   synthesis, so a wrong voice fails immediately and lists the valid ids
   instead of dying mid-render.
+- **An unset voice inherits the core Hermes preference.** `tts.<provider>.voice`
+  in `~/.hermes/config.yaml` is already the user's answer to "which voice", so
+  the plugin reads it (via `load_config`, bound at registration) before falling
+  back to its own constant. Without this the plugin silently spoke in `alba`
+  while the config asked for `eve`. A plugin setting still wins.
 - **The agent supplies only a filename hint.** `safe_join` refuses traversal,
   absolute paths and URLs, so `output_dir` is a real boundary.
 - **No post-processing.** No normalisation, fade, resampling or MP3 — bytes
