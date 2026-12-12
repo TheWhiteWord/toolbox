@@ -44,10 +44,20 @@ def test_schema_is_generated_from_registry():
     assert sch["parameters"]["properties"]["task"]["enum"] == list(TASKS)
     for task_id in TASKS:
         assert f"- {task_id}:" in sch["description"]
-    # model is a plain string: ids are resolved per call, not frozen at load
-    model_prop = sch["parameters"]["properties"]["model"]
-    assert model_prop["type"] == "string"
-    assert "enum" not in model_prop and "default" not in model_prop
+    # the model is a user setting: the agent has no parameter for it
+    assert "model" not in sch["parameters"]["properties"]
+
+
+def test_manifest_offers_a_model_picker():
+    """A dropdown needs a non-empty `choices` list: that is all Hermes reads."""
+    import yaml
+    manifest = Path(__file__).resolve().parents[1] / "toolbox/vision/plugin.yaml"
+    spec = yaml.safe_load(manifest.read_text())["config_schema"]["model"]
+    choices = spec["choices"]
+    assert isinstance(choices, list) and choices
+    assert all(isinstance(c, str) and c.strip() for c in choices)
+    # the auto-pick preference must be reachable from the picker
+    assert vision.DEFAULT_MODEL in choices
 
 
 def test_schema_builds_without_any_network_call():
@@ -66,12 +76,9 @@ def test_schema_builds_without_any_network_call():
 
 
 def test_resolve_model_precedence():
-    # asked for wins over configured
-    assert _with_models(["glm46v-vision", "asked-v"], lambda: tool.resolve_model(
-        "http://x", "asked-v", "cfg-v")) == "asked-v"
-    # configured wins when the agent asked for nothing
+    # the configured model is the one that runs
     assert _with_models(["cfg-v", "glm46v-vision"], lambda: tool.resolve_model(
-        "http://x", None, "cfg-v")) == "cfg-v"
+        "http://x", "cfg-v")) == "cfg-v"
     # nothing asked, nothing configured: the known default if swap has it
     assert _with_models(["aaa-vision", "glm46v-vision"], lambda: tool.resolve_model(
         "http://x")) == "glm46v-vision"
@@ -94,11 +101,9 @@ def test_resolve_model_refuses_non_vision_id_with_the_list():
 
 
 def test_resolve_model_never_blocks_when_listing_fails():
-    # unreachable list: keep what was asked for, else the constant
+    # unreachable list: trust the configured id, else the constant
     assert _with_models(None, lambda: tool.resolve_model(
-        "http://x", "anything", "cfg-v")) == "anything"
-    assert _with_models(None, lambda: tool.resolve_model(
-        "http://x", None, "cfg-v")) == "cfg-v"
+        "http://x", "cfg-v")) == "cfg-v"
     assert _with_models(None, lambda: tool.resolve_model("http://x")) == "glm46v-vision"
 
 
@@ -242,16 +247,17 @@ def test_list_vision_models_unreachable_raises():
         urllib.request.urlopen = orig
 
 
-def test_handle_rejects_non_vision_model():
-    real_list = tool.list_vision_models
+def test_handle_rejects_a_configured_non_vision_model():
+    """A pinned model that stop being vision-capable must name the valid ones."""
+    real_list, saved = tool.list_vision_models, tool._CONFIG_GETTER
     tool.list_vision_models = lambda base_url: ["glm46v-vision", "qwen-35B-A3B"]
     try:
-        out = json.loads(tool.handle(
-            {"task": "ocr_transcribe", "images": ["x.png"], "model": "plain-chat"}))
+        tool.bind_config(lambda key, default: {"model": "plain-chat"}.get(key, default))
+        out = json.loads(tool.handle({"task": "ocr_transcribe", "images": ["x.png"]}))
         assert "plain-chat" in out["error"]
         assert "glm46v-vision" in out["error"]
     finally:
-        tool.list_vision_models = real_list
+        tool.list_vision_models, tool._CONFIG_GETTER = real_list, saved
 
 
 def test_handle_proceeds_when_model_vision_capable():
@@ -275,9 +281,8 @@ def test_handle_proceeds_when_listing_fails():
     tool.list_vision_models = boom
     tool.analyze = lambda *a, **k: "STUB"
     try:
-        out = json.loads(tool.handle(
-            {"task": "ocr_transcribe", "images": ["x.png"], "model": "anything"}))
-        assert out["model"] == "anything"  # unvalidated: no list to check
+        out = json.loads(tool.handle({"task": "ocr_transcribe", "images": ["x.png"]}))
+        assert out["model"] == "glm46v-vision"  # constant: no list to check
         assert out["text"] == "STUB"
     finally:
         tool.list_vision_models, tool.analyze = real_list, real_analyze
@@ -299,6 +304,33 @@ def test_config_resolves_without_hermes():
         assert cfg["model"] == "other-vision"
     finally:
         tool.bind_config(saved)
+
+
+def test_handle_ignores_a_model_argument():
+    """The agent cannot pick a model; a stray one must not change the call."""
+    real_analyze, saved = tool.analyze, tool._CONFIG_GETTER
+    seen = {}
+    tool.analyze = lambda base_url, task_id, images, **kw: seen.update(kw) or "STUB"
+    try:
+        _with_models(["glm46v-vision", "other-vision"], lambda: tool.handle(
+            {"task": "ocr_transcribe", "images": ["x.png"], "model": "other-vision"}))
+        assert seen["model"] == "glm46v-vision"
+    finally:
+        tool.analyze, tool._CONFIG_GETTER = real_analyze, saved
+
+
+def test_handle_uses_the_configured_model():
+    real_analyze, saved = tool.analyze, tool._CONFIG_GETTER
+    seen = {}
+    tool.analyze = lambda base_url, task_id, images, **kw: seen.update(kw) or "STUB"
+    try:
+        tool.bind_config(lambda key, default: {"model": "qwen-35B-A3B"}.get(key, default))
+        out = _with_models(["glm46v-vision", "qwen-35B-A3B"], lambda: json.loads(tool.handle(
+            {"task": "ocr_transcribe", "images": ["x.png"]})))
+        assert seen["model"] == "qwen-35B-A3B"
+        assert out["model"] == "qwen-35B-A3B"
+    finally:
+        tool.analyze, tool._CONFIG_GETTER = real_analyze, saved
 
 
 def test_handle_reports_the_model_it_used():

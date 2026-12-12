@@ -2,11 +2,16 @@
 
 Schema generates from the task registry (``tasks.py``) — the enum and the
 task descriptions cannot drift from it — and is built without any network
-call. The ``model`` parameter is a plain string resolved per call by
-:func:`resolve_model`: the id the agent asked for, else the configured id,
-else the first vision-capable id swap reports, else
-:data:`~.vision.DEFAULT_MODEL`. Nothing is hardcoded that has to exist on
-the machine the plugin lands on.
+call.
+
+**The model is a user setting, not an agent parameter.** Choosing which
+vision model runs is a machine-level decision, so it is made once in the
+plugin config and never per call: there is no ``model`` property in the
+schema, and a caller that sends one is ignored by the handler and flagged
+by the dispatcher as an unknown argument. With nothing configured,
+:func:`resolve_model` takes the first vision-capable id swap reports
+(preferring :data:`~.vision.DEFAULT_MODEL`) so an install works before
+anyone opens the settings.
 
 Settings come from the plugin's ``config_schema`` through ``ctx.get_config``;
 the resolver is bound at registration (:func:`bind_config`), so the logic
@@ -88,14 +93,6 @@ def schema() -> dict:
                     "type": "string",
                     "description": "Optional narrowing of the task to the case at hand (e.g. 'focus on the costume').",
                 },
-                "model": {
-                    "type": "string",
-                    "description": (
-                        "Vision model id. Omit for the configured model, or "
-                        "the first vision-capable model swap reports. A "
-                        "non-vision id is refused with the valid list."
-                    ),
-                },
             },
             "required": ["task", "images"],
         },
@@ -106,17 +103,17 @@ def check_fn() -> bool:
     return True
 
 
-def resolve_model(base_url: str, requested: str | None = None,
-                  configured: str | None = None) -> str:
-    """Pick the vision model id for one call.
+def resolve_model(base_url: str, configured: str | None = None) -> str:
+    """The vision model for one call, from the user's setting.
 
-    Precedence: the id the agent asked for, the configured id, the first
-    vision-capable id swap reports, then :data:`DEFAULT_MODEL`. An explicit
-    id that swap does not list is refused with the valid ids; when the list
-    is unreachable nothing is refused — the chat call surfaces its own
-    error, and a swap without perch metadata must not be locked out.
+    A configured id is checked against swap's live list and refused with the
+    valid ids when it is not vision-capable. With nothing configured the pick
+    is the first vision-capable id swap reports (``DEFAULT_MODEL`` when
+    present), so an install works before the user sets anything. When the
+    list cannot be read nothing is refused — the chat call reports its own
+    error, and a swap without perch metadata is not locked out.
     """
-    chosen = str(requested or "").strip() or str(configured or "").strip()
+    chosen = str(configured or "").strip()
     try:
         available = list_vision_models(base_url)
     except VisionError:
@@ -145,7 +142,7 @@ def handle(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes sessi
         if not images:
             return json.dumps({"error": "images is required; pass one or more "
                                         "image file paths"})
-        model = resolve_model(cfg["base_url"], args.get("model"), cfg["model"])
+        model = resolve_model(cfg["base_url"], cfg["model"])
         text = analyze(
             cfg["base_url"],
             task_id,

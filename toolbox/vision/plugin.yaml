@@ -19,4 +19,7 @@ config_schema:
   model:
     type: str
     default: ""
-    description: "Vision model id. Empty picks the first vision-capable id swap reports (glm46v-vision when present); an unknown id is refused with the valid list."
+    choices:
+      - glm46v-vision
+      - qwen-35B-A3B
+    description: "Vision model for every vision tool. The list is the set swap serves; edit it when you add a model. Empty takes the first vision-capable id swap reports."

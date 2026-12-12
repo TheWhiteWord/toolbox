@@ -34,7 +34,7 @@ Five tasks, one per job rather than one tool per job:
 agent → registry.dispatch
       → tool.handle
            _config()              base_url, configured model ("" = unset)
-           resolve_model()        GET /v1/models: asked → configured → first → constant
+           resolve_model()        GET /v1/models: configured → first → constant
       → vision.analyze
            tasks.TASKS[task]      prompt + thinking flag + max_tokens
            prompt + instruction   addendum appended LAST, labelled
@@ -44,13 +44,10 @@ agent → registry.dispatch
       → json.dumps({task, model, text})
 ```
 
-`schema()` runs at registration, not per call, and touches no network: the
-task enum and the per-task one-liners come from `tasks.py`, so adding a task
-is one dict entry. The model is chosen per call, so a model added to swap
-needs no plugin change.
+`schema()` runs at registration without network access: the task enum and
+one-liners come from `tasks.py`, so adding a task is one dict entry.
 
-Errors are data: `VisionError` and everything else become
-`{"error": "..."}`. Nothing raises out of the handler.
+Errors are data: `VisionError` and everything else become `{"error": "..."}`.
 
 ## Configuration
 
@@ -60,12 +57,14 @@ stored at `plugins.entries.toolbox-vision.settings.*`):
 | Key | Default | Meaning |
 |---|---|---|
 | `base_url` | `http://127.0.0.1:8080` | llama-swap base; env fallback `SWAP_BASE_URL` |
-| `model` | `""` | pin one vision model id; empty resolves per call from swap's list |
+| `model` | `""` | the vision model, picked from a list; empty = auto |
 
-Model resolution, per call: the id the agent passed → the configured id →
-the first vision-capable id swap reports → `glm46v-vision`. An explicit id
-that swap does not list is refused with the valid ids; when the list cannot
-be read nothing is refused and the chat call reports its own error.
+`model` renders as a picker and is never the agent's choice. Hermes reads
+`config_schema` statically, so the choices are shipped in `plugin.yaml`:
+**add a new vision model's id there (and in the repo copy) to select it.**
+Per call, swap's list decides the rest — a configured id is refused with the
+live ids when swap no longer serves it, and an empty setting takes the first
+vision-capable id reported.
 
 ## Testing
 
@@ -73,13 +72,12 @@ be read nothing is refused and the chat call reports its own error.
 python3 tests/test_vision.py
 ```
 
-Covers the task registry shape and prompt/sampling defaults, schema
-generation from the registry, the schema building without a network call,
-model resolution precedence (asked, configured, first listed, constant, list
-unreachable, non-vision id refused with the list), prompt composition and
-image encoding, unknown tasks listing the available ids, missing images, the
-thinking flag reaching the payload, and the `/v1/models` capability filter.
-No network.
+Covers the task registry, schema generation and its freedom from the network,
+model resolution (configured, first listed, constant, unreadable list,
+non-vision id refused, no `model` parameter, a stray one ignored), prompt
+composition and image encoding, unknown tasks, missing images, the thinking
+flag reaching the payload, the `/v1/models` filter, and the manifest's
+picker list. No network.
 
 ## Install and verify
 
@@ -104,12 +102,16 @@ copy by hand and the `diff` reports them as `Only in …`.
 - **Thinking off rides on `reasoning_effort: "none"`.** That is the only
   thinking-off signal an OpenAI-compatible client has. Thinking on sends no
   effort field and lets the template default.
-- **The model is resolved per call, never frozen at load.** The schema's
-  `model` parameter is a plain string: an enum read at registration would
-  make `register()` do network I/O (conventions §3) and would go stale the
-  moment a model is hot-added to swap. Sorting keeps the auto-pick stable,
-  and `glm46v-vision` is only a preference — a machine that does not have it
-  still works with zero config.
+- **The model is a user setting, not an agent parameter.** Which model runs
+  is a machine decision, answered once for every call; a per-call parameter
+  only invites the agent to guess. The reply names the model that ran. The
+  picker list itself is static because Hermes reads `config_schema` verbatim
+  and no `ctx` API extends it at runtime — a live list would mean the plugin
+  rewriting its own manifest.
+- **Nothing about the model is frozen at load.** `register()` reads no network
+  (conventions §3); `resolve_model` runs per call, sorts the ids so the
+  auto-pick is stable, and treats `glm46v-vision` as a preference rather than
+  a requirement — a machine that does not serve it still works, unconfigured.
 - **Images are read whole and base64-encoded.** No resize, tiling or chunking:
   a multi-hundred-MB image is out of scope until one actually appears.
 - **One tool, five tasks.** The task is a parameter, so the tool surface stays
