@@ -60,24 +60,37 @@ def _cli_setup(parser) -> None:
                         help="Show what would change and write nothing")
 
 
-def _cli_handler(args, get) -> int:
-    """``hermes utils``: write the plugin's choices into Hermes' own config."""
+def _apply_once(get, dry: bool) -> tuple[list[str], bool]:
+    """Run the apply and describe it. ``(lines, ok)`` — shared by both surfaces."""
     from . import apply
 
-    moved, error = apply.run(_settings(get),
-                             dry_run=bool(getattr(args, "dry_run", False)))
+    moved, error = apply.run(_settings(get), dry_run=dry)
     if error:
-        print(f"toolbox-utils: {error}")
-        return 1
+        return [f"toolbox-utils: {error}"], False
     if not moved:
-        print("toolbox-utils: Hermes config already matches these settings")
-        return 0
-    dry = bool(getattr(args, "dry_run", False))
-    for path, current, value in moved:
-        print(f"  {'would set' if dry else 'set'} {path}: {current!r} -> {value!r}")
-    print("toolbox-utils: dry run, nothing written" if dry
-          else "toolbox-utils: Hermes config updated")
-    return 0
+        return ["toolbox-utils: Hermes config already matches these settings"], True
+    lines = [f"  {'would set' if dry else 'set'} {path}: {current!r} -> {value!r}"
+             for path, current, value in moved]
+    lines.append("toolbox-utils: dry run, nothing written" if dry
+                 else "toolbox-utils: Hermes config updated")
+    return lines, True
+
+
+def _cli_handler(args, get) -> int:
+    """``hermes utils``: write the plugin's choices into Hermes' own config."""
+    lines, ok = _apply_once(get, bool(getattr(args, "dry_run", False)))
+    print("\n".join(lines))
+    return 0 if ok else 1
+
+
+def _command(raw_args: str, get) -> str:
+    """``/utils [--dry-run]``: the same apply, from inside a session.
+
+    A settings change cannot trigger a write — Hermes fires no hook on it — so
+    the action needs a surface you invoke. This is the one that needs no shell.
+    """
+    lines, _ok = _apply_once(get, "--dry-run" in str(raw_args or "").split())
+    return "\n".join(line.strip() for line in lines)
 
 
 def register(ctx) -> None:
@@ -114,6 +127,13 @@ def register(ctx) -> None:
         else:
             ctx.register_tts_provider(provider)
 
+    ctx.register_command(
+        "utils",
+        handler=lambda raw_args: _command(raw_args, get),
+        description=("Apply the toolbox-utils model choices to Hermes' own "
+                     "config (--dry-run to preview)"),
+        args_hint="[--dry-run]",
+    )
     ctx.register_cli_command(
         name="utils",
         help="Write toolbox-utils' TTS/STT model choices into Hermes' own config",
