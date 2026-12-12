@@ -1,6 +1,7 @@
 # Job ONE — extraction: read less, keep the evidence
 
-Status: **ready to execute**. Target: `toolbox-web` v0.4.0.
+Status: **executed 2026-12-12** — `toolbox-web` v0.4.0, installed and
+validated. Results in [Result](#result).
 Conventions this job must satisfy: [docs/hermes-plugin-conventions.md](../../docs/hermes-plugin-conventions.md).
 
 ## Goal
@@ -263,3 +264,39 @@ removing the params, not reverting code.
    cite.
 3. Do the search tools need the same treatment? No — their payload is already
    pruned per row.
+
+## Result (2026-12-12)
+
+All items landed except the deliberately deferred ones. Measured live against
+`firecrawl-local` on `docs.python.org/3/library/asyncio-task.html`
+(62,294 chars of markdown):
+
+| Read | Payload | Finding |
+|---|---|---|
+| full (`max_chars` 200000) | 62,294 chars | baseline |
+| default read | 12,000 chars + `next_offset` | capped and resumable |
+| `toc` | 22 sections, 3.1 KB | `s6` = "Task cancellation", 1,537 chars |
+| `section s6` | 1,537 chars | the whole cancellation section |
+| `focus "how do I cancel a task"` | 5 passages, 2.6 KB | top passage under "Task cancellation" |
+| `must_contain ["shield","CancelledError",/regex/]` | match / match / no_match | `overall: partial` |
+
+Other live checks: `batch_scrape` applies `max_chars` per page; a 404 still
+reports `status_code: 404` with its body; a Stack Overflow thread resolves
+literal and regex needles (118 and 7 matches) and reports an absent one as
+`no_match`.
+
+Two flaws the live run caught, both fixed before the commit: heading titles
+kept link markup (`[Task cancellation](https://…#id5)` → "Task cancellation"),
+and `focus` ranked a code block that merely mentioned both query words above
+the section that actually answered — coverage is now weighted above term
+rarity, and a block whose section path hits the query outranks one that does
+not.
+
+Tests: `tests/test_views.py` (21 checks, new) plus 4 new checks in
+`tests/test_firecrawl.py`; all five suites in `tests/` pass.
+`hermes plugins validate` passes on both the repo directory and the installed
+copy, which registers 8 tools and the `web-research` skill.
+
+Still open: `hermes plugins config toolbox-web` renders the new settings, but
+no agent session has run against the new views yet — first real use is the
+honest verification. Deferred items unchanged.

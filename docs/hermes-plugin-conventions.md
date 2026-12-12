@@ -243,15 +243,20 @@ work list; fix in the order given.
 
 | # | Issue | `audio` | `vision` | `web` | Fix |
 |---|---|---|---|---|---|
-| 1 | `config_schema` absent, config hand-parsed from a top-level `<plugin>:` block in `config.yaml` | yes | yes | yes | §4 |
-| 2 | Hardcoded absolute user path as a default | `/home/davide/Music` | — | `/home/davide/Pictures/firecrawl` | §4 |
-| 3 | No `manifest_version: 2` | yes | yes | yes | §2 |
+| 1 | `config_schema` absent, config hand-parsed from a top-level `<plugin>:` block in `config.yaml` | open | open | **fixed 0.4.0** | §4 |
+| 2 | Hardcoded absolute user path as a default | `/home/davide/Music` | — | **fixed 0.4.0** | §4 |
+| 3 | No `manifest_version: 2` | open | open | **fixed 0.4.0** | §2 |
 | 4 | `provides_tools` accuracy | ok | ok | ok | §2 |
-| 5 | Bundled `skills/` never registered via `ctx.register_skill` | n/a | n/a | **yes** — `web-research` unreachable | §7 |
-| 6 | Installed copy stale vs repo | — | — | **yes**: installed `0.2.0` without `skills/`, repo `0.3.0` | §8 |
-| 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | `JOB_DEADLINE = 300.0` hardcoded, not passed from the handler | §6 |
-| 8 | Missing presentation fields (`license`, `homepage`, `tags`) | yes | yes | yes | §2 |
+| 5 | Bundled `skills/` never registered via `ctx.register_skill` | n/a | n/a | **fixed 0.4.0** — `web-research` loads now | §7 |
+| 6 | Installed copy stale vs repo | — | — | **fixed 0.4.0** — reinstalled from `file://…#toolbox/web` | §8 |
+| 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | **fixed 0.4.0** — `job_deadline_s`, clamped to 360 | §6 |
+| 8 | Missing presentation fields (`license`, `homepage`, `tags`) | open | open | `homepage` + `tags` added; no `license` in the repo to declare | §2 |
 
-Item 5 + 6 mean the `web-research` skill has **never reached an agent**: the
-installed plugin predates the skill, and even a fresh install would not
-register it without the `register_skill` call.
+`toolbox/web` is compliant as of v0.4.0 and verified with
+`hermes plugins validate` on both the repo directory and the installed copy.
+`audio` and `vision` still violate 1, 3 and 8 — same fix, same order
+(**job two**).
+
+Item 5 + 6 were the serious ones: the `web-research` skill had **never
+reached an agent**. The installed plugin predated it, and even a fresh
+install would not have registered it without the `register_skill` call.
