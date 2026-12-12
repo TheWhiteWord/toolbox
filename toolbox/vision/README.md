@@ -1,9 +1,8 @@
 # toolbox-vision
 
-One tool, `vision_analyze_task`, over **llama-swap**'s vision models. Each
-task is a curated prompt with its own sampling defaults; the tool returns the
-model's text, written to be dropped straight into a generation prompt or a
-reference document. No API key — swap must be running.
+One tool, `vision_analyze_task`, over **llama-swap**'s vision models. Each task
+is a curated prompt with its own sampling defaults, returning text meant for
+generation prompts and reference documents. No API key — swap must be running.
 
 Five tasks, one per job rather than one tool per job:
 
@@ -72,12 +71,10 @@ vision-capable id reported.
 python3 tests/test_vision.py
 ```
 
-Covers the task registry, schema generation and its freedom from the network,
-model resolution (configured, first listed, constant, unreadable list,
-non-vision id refused, no `model` parameter, a stray one ignored), prompt
-composition and image encoding, unknown tasks, missing images, the thinking
-flag reaching the payload, the `/v1/models` filter, and the manifest's
-picker list. No network.
+Covers the task registry, schema generation without network access, model
+resolution (configured, first listed, constant, unreadable list, non-vision id
+refused, stray `model` ignored), prompt composition, image encoding, unknown
+tasks, missing images, the thinking flag, `/v1/models`, and the picker list.
 
 ## Install and verify
 
@@ -88,8 +85,7 @@ diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-vision toolbox/vision
 ```
 
 The install clones from git HEAD, so **commit before installing**. `--force`
-keeps files the source no longer has; remove deleted files from the installed
-copy by hand and the `diff` reports them as `Only in …`.
+keeps files the source no longer has — remove those by hand; `diff` names them.
 
 ## Deliberate choices
 
@@ -105,7 +101,7 @@ copy by hand and the `diff` reports them as `Only in …`.
 - **The setting is `vision_model`, not `model`.** A plugin key may not start
   with a core root — `model`, `plugins`, `security`, `settings` are reserved
   (`hermes_cli/plugins_state.py:14`) — and `get_config` raises for one, so
-  `model` read as permanently unset and never appeared in the form.
+  `model` read as unset forever and never reached the form.
 - **The model is a user setting, not an agent parameter.** Which model runs
   is a machine decision, answered once for every call; a per-call parameter
   only invites the agent to guess. The reply names the model that ran. The
@@ -114,8 +110,8 @@ copy by hand and the `diff` reports them as `Only in …`.
   rewriting its own manifest.
 - **Nothing about the model is frozen at load.** `register()` reads no network
   (conventions §3); `resolve_model` runs per call, sorts the ids so the
-  auto-pick is stable, and treats `glm46v-vision` as a preference rather than
-  a requirement — a machine that does not serve it still works, unconfigured.
+  auto-pick is stable, and treats `glm46v-vision` as a preference, not a
+  requirement — a machine without it still works, unconfigured.
 - **Images are read whole and base64-encoded.** No resize, tiling or chunking:
   a multi-hundred-MB image is out of scope until one actually appears.
 - **One tool, five tasks.** The task is a parameter, so the tool surface stays
