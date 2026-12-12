@@ -20,10 +20,12 @@ call time.
                                       model's default: eve / bella)
     stt_model           what Hermes should transcribe through
 
-``tts_model`` / ``stt_model`` are *intent*: ``hermes utils`` writes them into
-Hermes' own config, and nothing writes at load. The native picker offers only a
-provider it can select, so once you switch away from a swap model the plugin's
-providers stop being offered and the way back is this command.
+``tts_model`` / ``stt_model`` are *intent*: they are written into Hermes' own
+config by ``hermes utils`` / ``/utils``, and by ``on_session_start`` when
+``enforce_model`` is on (the default). Nothing writes at load. The native
+picker offers only a provider it can select, so once you switch away from a
+swap model the plugin's providers stop being offered — which is why the
+session-start re-assert exists at all.
 
 A voice set here wins over ``tts.<model>.voice``; leaving it empty keeps
 Hermes's own value authoritative, so the two never fight silently. The
@@ -40,6 +42,10 @@ logger = logging.getLogger(__name__)
 
 _SETTING_KEYS = ("tts_model", "stt_model")
 _TRUTHY = {"1", "true", "yes", "on"}
+# The plugin's settings own tts.provider / stt.provider, so drift is repaired at
+# session start unless the user turns that off. Mirrored by the manifest
+# default, which a test pins to this constant.
+DEFAULT_ENFORCE_MODEL = True
 
 
 def _truthy(value) -> bool:
@@ -104,9 +110,10 @@ def _command(raw_args: str, get) -> str:
 def _session_hook(get) -> None:
     """``on_session_start``: put the models back when nothing else will.
 
-    Only registered when ``enforce_model`` is on, so this never silently
-    overrides a deliberate choice in Hermes' own config. Hooks are fail-open;
-    this must not raise.
+    This is the only way the choice repairs itself, because Hermes fires no
+    hook on a settings save. ``enforce_model`` turns it off for a user who
+    wants Hermes' own config authoritative; hooks are fail-open, so this must
+    not raise.
     """
     try:
         lines, _ok = _apply_once(get, dry=False)
@@ -152,9 +159,9 @@ def register(ctx) -> None:
         else:
             ctx.register_tts_provider(provider)
 
-    if _truthy(get("enforce_model", False)):
-        # Registered only when asked: with it off, Hermes' own tts.provider /
-        # stt.provider stay authoritative and nothing here writes at all.
+    if _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL)):
+        # On by default: these settings own tts.provider / stt.provider, and
+        # nothing else runs when the native picker points them elsewhere.
         ctx.register_hook("on_session_start", lambda **_kw: _session_hook(get))
 
     ctx.register_command(

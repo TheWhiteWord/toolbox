@@ -1,6 +1,6 @@
 manifest_version: 2
 name: toolbox-utils
-version: 0.5.0
+version: 0.5.1
 description: "Local TTS (pocket_tts on CPU, qwen3_tts on GPU) and STT (qwen3_asr) for Hermes itself, served by llama-swap's audio models. Registers providers, not agent tools: select them with tts.provider / stt.provider. No API key; swap must be running."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
@@ -10,6 +10,8 @@ tags:
   - stt
   - backend
 kind: backend
+provides_hooks:
+  - on_session_start
 config_schema:
   base_url:
     type: str
@@ -62,8 +64,8 @@ config_schema:
     description: "Qwen3 TTS clone (swap · GPU) voice. Empty follows tts.qwen3_tts.voice, then bella."
   enforce_model:
     type: bool
-    default: false
-    description: "Re-assert tts.provider / stt.provider when a session starts, if something else changed them. Off: the settings are only applied when you run `hermes utils`."
+    default: true
+    description: "Re-assert tts.provider / stt.provider / tts.<model>.voice when a session starts, if something else changed them. On means these settings own those keys. Turn it off to leave Hermes' own config authoritative and apply by hand with `hermes utils`."
   stt_model:
     type: str
     default: "qwen3_asr"

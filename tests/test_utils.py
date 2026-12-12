@@ -309,13 +309,27 @@ def test_truthy_accepts_what_a_settings_store_may_hold():
         assert _truthy(no) is False, no
 
 
-def test_enforce_model_is_off_by_default():
-    """On by default would silently overrule Hermes' own provider choice."""
+def test_enforce_model_is_on_and_matches_the_code_default():
+    """On is what makes a stray native switch repair itself; the manifest
+    default and the fallback in ``register()`` must be the same value."""
     import yaml
+
+    from toolbox.utils import DEFAULT_ENFORCE_MODEL
 
     schema = yaml.safe_load(MANIFEST.read_text())["config_schema"]
     assert schema["enforce_model"]["type"] == "bool"
-    assert schema["enforce_model"]["default"] is False
+    assert schema["enforce_model"]["default"] is True
+    assert schema["enforce_model"]["default"] is DEFAULT_ENFORCE_MODEL
+
+
+def test_manifest_declares_the_session_hook_it_registers():
+    """`validate` fails on a hook registered but not declared, and the probe
+    only sees what register() does with the default settings — so with
+    `enforce_model` on, ``provides_hooks`` is mandatory."""
+    import yaml
+
+    manifest = yaml.safe_load(MANIFEST.read_text())
+    assert manifest["provides_hooks"] == ["on_session_start"]
 
 
 def test_manifest_declares_no_tools_and_a_safe_config_key():
