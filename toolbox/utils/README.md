@@ -78,9 +78,9 @@ the caller's default, never the schema's — so the real defaults live in
 
 Covers base-URL precedence (including the legacy env name), the speech payload,
 voice-list parsing and failure, the health cache, voice precedence, the
-multipart body, the error path, both envelopes, SSE decoding up to `[DONE]`, the
-settings → config mapping (defaults, unknown values, the no-op case) and the
-manifest (no tools, no reserved key, registry mirror, matching defaults).
+multipart body, the error path, both envelopes, SSE decoding, the settings →
+config mapping (defaults, unknown values, the no-op case) and the manifest (no
+tools, no reserved key, registry mirror, matching defaults).
 `providers.py` needs Hermes to import, so `validate` and a live run cover it.
 
 ## Install and verify
@@ -117,6 +117,5 @@ names, so disable the old one — `hermes plugins disable swap-audio`.
 - **Every model-specific fact lives in `models.py`.** Adding a model is one
   registry entry plus its id in the manifest; classes are built from it and a
   test fails if the two drift.
-- **The private core import is gone.** The standalone plugin read
-  `tools.tts_tool._load_tts_config`; this reads `load_config()`, which keeps
-  `validate` free of catalog-rule-9 warnings.
+- **The private core import is gone.** This reads `load_config()` instead of
+  `tools.tts_tool._load_tts_config`, keeping `validate` warning-free.
