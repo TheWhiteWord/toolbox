@@ -69,6 +69,29 @@ def test_directory_target_derives_a_name():
         assert Path(out["path"]).parent == Path(tmp)
 
 
+def test_a_relative_target_lands_in_the_default_dir():
+    with tempfile.TemporaryDirectory() as tmp:
+        saves = Path(tmp) / "saves"
+        cwd = Path.cwd()
+        try:
+            os.chdir(tmp)  # prove nothing lands in the working directory
+            out = save.write("report.md", "x", default_dir=str(saves))
+            assert Path(out["path"]) == saves / "report.md"
+            assert (saves / "report.md").exists()
+            assert not (Path(tmp) / "report.md").exists()
+
+            out = save.write("notes/2026/q1.md", "x", default_dir=str(saves))
+            assert Path(out["path"]) == saves / "notes" / "2026" / "q1.md"
+            assert (saves / "notes" / "2026" / "q1.md").exists()
+        finally:
+            os.chdir(cwd)
+
+
+def test_a_relative_target_without_a_default_dir_stays_relative():
+    # The fallback for direct callers that pass no default directory.
+    assert save.resolve("x.md", default_dir="") == Path("x.md")
+
+
 def test_empty_target_lands_in_the_default_dir():
     with tempfile.TemporaryDirectory() as tmp:
         out = save.write(None, "x", default_dir=tmp, now=STAMP_NOW)

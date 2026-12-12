@@ -62,19 +62,30 @@ def resolve(target: str | None, *, default_dir: str = "",
             now: float | None = None) -> Path:
     """The file a save goes to.
 
-    A full filename is used as given; a directory — an existing one, or a
-    string ending in a separator — gets a derived name inside it; an empty
-    target lands in ``default_dir``, also with a derived name.
+    An absolute filename is used as given; a relative one resolves inside
+    ``default_dir``, so a name the caller picks never lands in whatever the
+    process working directory happens to be. A directory — an existing one,
+    or a string ending in a separator — gets a derived name inside it; an
+    empty target lands in ``default_dir``, also with a derived name.
     """
     extension = _extension(extension)
+    base = Path(default_dir).expanduser() if default_dir else None
     raw = str(target or "").strip()
     if not raw:
-        if not default_dir:
+        if base is None:
             raise _fail("no path given and no default directory configured")
-        return Path(default_dir).expanduser() / _derived_name(extension, now)
-    if raw.endswith(("/", os.sep)) or Path(raw).expanduser().is_dir():
-        return Path(raw).expanduser() / _derived_name(extension, now)
-    return Path(raw).expanduser()
+        return base / _derived_name(extension, now)
+    path = _anchored(Path(raw).expanduser(), base)
+    if raw.endswith(("/", os.sep)) or path.is_dir():
+        return path / _derived_name(extension, now)
+    return path
+
+
+def _anchored(path: Path, base: Path | None) -> Path:
+    """A relative target resolves inside *base*; an absolute one stands."""
+    if path.is_absolute() or base is None:
+        return path
+    return base / path
 
 
 def write(target: str | None, content: str, *, default_dir: str = "",

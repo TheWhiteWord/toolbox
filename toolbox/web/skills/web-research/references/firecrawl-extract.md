@@ -103,11 +103,13 @@ than the whole page.
 - `content` is written verbatim — markdown, plain text, JSON, HTML, whatever
   you composed. No header, no wrapper, no view applied on the way in, so a
   saved JSON document still parses.
-- `path` is a full filename or a directory. A directory (or no `path` at all)
-  gets `research-<timestamp>.<ext>` derived inside it, with `format` choosing
-  the extension (`md` default, `txt`, `json`, `html`). `format` is ignored when
-  `path` names a file: the name you gave wins. Any absolute path is accepted —
-  target the project folder when there is one.
+- `path` is a full filename or a directory. A relative name resolves inside
+  the configured save directory, so picking `q1-market-notes.md` lands it
+  there rather than in the working directory. A directory (or no `path` at
+  all) gets `research-<timestamp>.<ext>` derived inside it, with `format`
+  choosing the extension (`md` default, `txt`, `json`, `html`). `format` is
+  ignored when `path` names a file: the name you gave wins. Any absolute path
+  is accepted — target the project folder when there is one.
 - No `path` lands the file in the configured save directory.
 - An existing file is refused unless `overwrite: true`.
 - Past ~48k characters it returns an error instead of truncating: split the

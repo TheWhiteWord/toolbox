@@ -137,7 +137,9 @@ the working tree.
 - **Any absolute path is allowed.** A research task may target a project
   folder, so `web_save` is not fenced to `save_dir`; the guard against
   accidents is the overwrite rule, not a sandbox. Empty `save_dir` means the
-  default directory, never "save nowhere".
+  default directory, never "save nowhere". A relative path resolves inside
+  `save_dir`, so a filename the agent picks never lands in whatever the
+  process working directory happens to be.
 - **Saving is a separate call, never a side effect of reading.** A scrape
   stays a read, so the screenshot is still the only implicit write in the
   category, and the agent decides what deserves to outlive the session.

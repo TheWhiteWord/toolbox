@@ -589,9 +589,10 @@ SCHEMA_SAVE = {
         "Write gathered material to a file: research notes, a synthesis, "
         "scraped pages, search results. The content is written verbatim, in "
         "whatever shape you compose — markdown, plain text, JSON, HTML. "
-        "Pass a full filename to write there, a directory to have the name "
-        "derived inside it, or omit the path to land in the default "
-        "directory. It refuses to replace an existing file unless overwrite "
+        "Pass a full filename to write there, a relative name to place it "
+        "in the default directory, a directory to have the name derived "
+        "inside it, or nothing to land in that directory. "
+        "It refuses to replace an existing file unless overwrite "
         "is true. The contents are not echoed back — tell the user where "
         "the file was written."
     ),
@@ -604,7 +605,7 @@ SCHEMA_SAVE = {
             },
             "path": {
                 "type": "string",
-                "description": "A full filename, or a directory to derive the name in. Omit for the default directory.",
+                "description": "A full filename, a relative name (placed in the default directory), or a directory to derive the name in. Omit for the default directory.",
             },
             "format": {
                 "type": "string",
