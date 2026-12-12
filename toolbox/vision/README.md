@@ -85,7 +85,7 @@ No network.
 
 ```bash
 hermes plugins install "file:///mnt/AI/Projects/toolbox#toolbox/vision" --force --enable
-hermes plugins validate toolbox-vision
+hermes plugins validate toolbox/vision
 diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-vision toolbox/vision
 ```
 

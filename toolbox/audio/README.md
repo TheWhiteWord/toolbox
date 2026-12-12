@@ -76,7 +76,7 @@ with the resolver unbound, and both schemas. No network, no swap.
 
 ```bash
 hermes plugins install "file:///mnt/AI/Projects/toolbox#toolbox/audio" --force --enable
-hermes plugins validate toolbox-audio
+hermes plugins validate toolbox/audio
 diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-audio toolbox/audio
 ```
 
