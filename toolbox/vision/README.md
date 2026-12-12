@@ -21,7 +21,7 @@ Five tasks, one per job rather than one tool per job:
 |---|---|
 | `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
 | `__init__.py` | `register(ctx)`: binds the config resolver, builds the schema, registers the tool |
-| `tool.py` | the schema builder, the handler, model validation, config |
+| `tool.py` | the schema builder, the handler, model resolution, config |
 | `vision.py` | the logic: data-URL encoding, `/v1/models` capability filter, one chat call |
 | `tasks.py` | the task registry — prompts, thinking flags, token caps |
 
@@ -33,19 +33,21 @@ Five tasks, one per job rather than one tool per job:
 ```
 agent → registry.dispatch
       → tool.handle
-           _config()              base_url, default model
-           _model_problem()       GET /v1/models, refuse a non-vision id with the list
+           _config()              base_url, configured model ("" = unset)
+           resolve_model()        GET /v1/models: asked → configured → first → constant
       → vision.analyze
            tasks.TASKS[task]      prompt + thinking flag + max_tokens
            prompt + instruction   addendum appended LAST, labelled
            _data_url() per image  read the file, base64, mime from the extension
       → vision.chat                POST /v1/chat/completions
            thinking off →         reasoning_effort: "none"   (the only OpenAI-side signal)
-      → json.dumps({task, text})
+      → json.dumps({task, model, text})
 ```
 
-`schema()` runs at registration, not per call: the task enum and the
-per-task one-liners come from `tasks.py`, so adding a task is one dict entry.
+`schema()` runs at registration, not per call, and touches no network: the
+task enum and the per-task one-liners come from `tasks.py`, so adding a task
+is one dict entry. The model is chosen per call, so a model added to swap
+needs no plugin change.
 
 Errors are data: `VisionError` and everything else become
 `{"error": "..."}`. Nothing raises out of the handler.
@@ -58,7 +60,12 @@ stored at `plugins.entries.toolbox-vision.settings.*`):
 | Key | Default | Meaning |
 |---|---|---|
 | `base_url` | `http://127.0.0.1:8080` | llama-swap base; env fallback `SWAP_BASE_URL` |
-| `model` | `glm46v-vision` | default vision model; also the schema's `default` |
+| `model` | `""` | pin one vision model id; empty resolves per call from swap's list |
+
+Model resolution, per call: the id the agent passed → the configured id →
+the first vision-capable id swap reports → `glm46v-vision`. An explicit id
+that swap does not list is refused with the valid ids; when the list cannot
+be read nothing is refused and the chat call reports its own error.
 
 ## Testing
 
@@ -67,11 +74,12 @@ python3 tests/test_vision.py
 ```
 
 Covers the task registry shape and prompt/sampling defaults, schema
-generation from the registry, the model enum with and without a live list and
-without a configured default, the configured default reaching the schema,
-prompt composition and image encoding, unknown tasks listing the available
-ids, missing images, the thinking flag reaching the payload, and the
-`/v1/models` capability filter. No network.
+generation from the registry, the schema building without a network call,
+model resolution precedence (asked, configured, first listed, constant, list
+unreachable, non-vision id refused with the list), prompt composition and
+image encoding, unknown tasks listing the available ids, missing images, the
+thinking flag reaching the payload, and the `/v1/models` capability filter.
+No network.
 
 ## Install and verify
 
@@ -96,11 +104,12 @@ copy by hand and the `diff` reports them as `Only in …`.
 - **Thinking off rides on `reasoning_effort: "none"`.** That is the only
   thinking-off signal an OpenAI-compatible client has. Thinking on sends no
   effort field and lets the template default.
-- **The model enum is read at registration — the repo's one exception to "no
-  network in `register()`".** It is bounded at 5 s, a failure degrades the
-  parameter to a plain string, and the handler re-validates against the live
-  list on every call. The trade is a useful dropdown and a schema that cannot
-  be wrong about capability, against load latency when swap is unreachable.
+- **The model is resolved per call, never frozen at load.** The schema's
+  `model` parameter is a plain string: an enum read at registration would
+  make `register()` do network I/O (conventions §3) and would go stale the
+  moment a model is hot-added to swap. Sorting keeps the auto-pick stable,
+  and `glm46v-vision` is only a preference — a machine that does not have it
+  still works with zero config.
 - **Images are read whole and base64-encoded.** No resize, tiling or chunking:
   a multi-hundred-MB image is out of scope until one actually appears.
 - **One tool, five tasks.** The task is a parameter, so the tool surface stays

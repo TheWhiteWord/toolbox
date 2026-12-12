@@ -28,7 +28,7 @@ pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolb
 | Category | Tools | Status |
 |---|---|---|
 | `toolbox/audio` | `tts_audiobook` (GPU clone, long narration), `tts_read` (CPU pocket_tts, read-to-file) | active |
-| `toolbox/vision` | `vision_analyze_task` — curated task prompts (character sheet, setting doc, style block, OCR, continuity) over swap's vision models; the `model` param lists live vision-capable ids (perch metadata) | active |
+| `toolbox/vision` | `vision_analyze_task` — curated task prompts (character sheet, setting doc, style block, OCR, continuity) over swap's vision models; `model` resolved per call from swap's vision-capable ids (perch metadata) | active |
 | `toolbox/web` | search: `searxng_search` (scoped keyword search), `searxng_entity` (Wikipedia/Wikidata facts), `searxng_suggest`, `searxng_catalog`; extraction: `firecrawl_scrape` (one page with focus/toc/section/must_contain views, screenshot to file), `firecrawl_map` (sitemap URL discovery), `firecrawl_crawl` (bounded site walk), `firecrawl_batch_scrape` (parallel pages); skill: `web-research` (routing + deep-research workflow) | active |
 
 ## Conventions

@@ -335,7 +335,10 @@ Defects found while applying the conventions, each now covered by a test:
 | `vision` | the handler indexed `args["task"]` / `args["images"]`, so a call missing one returned the bare string `"'images'"` | both are checked and named |
 | `web` | nine, all in the view layer: a string `must_contain` split into single-character needles (a false positive), ASCII-only tokenizer, per-passage rather than total budget, `toc` unbounded on index pages, block-vs-page counting disagreement, views applied to HTML, raw `int()`/`re.error` messages, and no aggregate cap on a crawl payload | fixed in v0.4.1; each has a regression test |
 
-The one remaining deviation from §3 is `vision`'s registration-time model
-enum: one `/v1/models` read at load, bounded at 5 s, degrading to a plain
-string, re-validated per call by the handler. It is documented in that
-plugin's README; removing it would be a design decision, not a fix.
+The last deviation from §3 — `vision`'s registration-time `/v1/models` read,
+kept for a `model` enum — is gone. The enum was the wrong trade: a schema
+built from a live list goes stale the moment a model is hot-added to swap, and
+it made load depend on a backend. The model id is now a plain string resolved
+per call (asked → configured → first vision-capable id reported → constant),
+which is the same shape as `voice` in `audio`. Nothing in any plugin reaches
+the network inside `register()`.

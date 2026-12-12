@@ -24,54 +24,82 @@ def test_registry_shape():
         assert isinstance(t.get("max_tokens", 2048), int), task_id
 
 
-def _schema_with(models):
-    """schema() under a stubbed live model list."""
-    real_list = tool.list_vision_models
-    if models is None:  # listing unreachable
+def _with_models(models, fn):
+    """Run *fn* with tool.list_vision_models stubbed; None = unreachable."""
+    real = tool.list_vision_models
+    if models is None:
         def stub(base_url):
             raise vision.VisionError("cannot list models from http://x: down")
     else:
         stub = lambda base_url: models  # noqa: E731 - local test stub
     tool.list_vision_models = stub
     try:
-        return tool.schema()
+        return fn()
     finally:
-        tool.list_vision_models = real_list
+        tool.list_vision_models = real
 
 
-def test_schema_generated_from_registry():
-    sch = _schema_with([])
+def test_schema_is_generated_from_registry():
+    sch = tool.schema()
     assert sch["parameters"]["properties"]["task"]["enum"] == list(TASKS)
     for task_id in TASKS:
         assert f"- {task_id}:" in sch["description"]
-    # empty live list -> plain string model param, no enum
+    # model is a plain string: ids are resolved per call, not frozen at load
     model_prop = sch["parameters"]["properties"]["model"]
     assert model_prop["type"] == "string"
     assert "enum" not in model_prop and "default" not in model_prop
 
 
-def test_schema_model_enum_from_live_list():
-    cfg = tool._config()
-    models = ["b-model", "a-model", cfg["model"]]
-    sch = _schema_with(models)
-    model_prop = sch["parameters"]["properties"]["model"]
-    assert model_prop["enum"] == models  # as list_vision_models returned it
-    assert model_prop["default"] == cfg["model"]
-    assert cfg["model"] in model_prop["description"]
+def test_schema_builds_without_any_network_call():
+    """register() must not touch swap — conventions §3."""
+    import urllib.request
+
+    def boom(*a, **kw):
+        raise AssertionError("schema() reached the network")
+
+    orig = urllib.request.urlopen
+    urllib.request.urlopen = boom
+    try:
+        assert tool.schema()["name"] == "vision_analyze_task"
+    finally:
+        urllib.request.urlopen = orig
 
 
-def test_schema_model_enum_without_config_default():
-    # default not among the live ids: enum stays the live list, no default key
-    sch = _schema_with(["a-model", "b-model"])
-    model_prop = sch["parameters"]["properties"]["model"]
-    assert model_prop["enum"] == ["a-model", "b-model"]
-    assert "default" not in model_prop
+def test_resolve_model_precedence():
+    # asked for wins over configured
+    assert _with_models(["glm46v-vision", "asked-v"], lambda: tool.resolve_model(
+        "http://x", "asked-v", "cfg-v")) == "asked-v"
+    # configured wins when the agent asked for nothing
+    assert _with_models(["cfg-v", "glm46v-vision"], lambda: tool.resolve_model(
+        "http://x", None, "cfg-v")) == "cfg-v"
+    # nothing asked, nothing configured: the known default if swap has it
+    assert _with_models(["aaa-vision", "glm46v-vision"], lambda: tool.resolve_model(
+        "http://x")) == "glm46v-vision"
+    # nothing asked, and this machine has different models: first listed
+    assert _with_models(["aaa-vision", "bbb-vision"], lambda: tool.resolve_model(
+        "http://x")) == "aaa-vision"
+    # no vision models reported at all: the constant, never ""
+    assert _with_models([], lambda: tool.resolve_model("http://x")) == "glm46v-vision"
 
 
-def test_schema_model_plain_when_listing_fails():
-    sch = _schema_with(None)
-    model_prop = sch["parameters"]["properties"]["model"]
-    assert "enum" not in model_prop and "default" not in model_prop
+def test_resolve_model_refuses_non_vision_id_with_the_list():
+    try:
+        _with_models(["glm46v-vision", "qwen-35B-A3B"], lambda: tool.resolve_model(
+            "http://x", "plain-chat"))
+    except vision.VisionError as exc:
+        assert "plain-chat" in str(exc)
+        assert "glm46v-vision" in str(exc) and "qwen-35B-A3B" in str(exc)
+    else:
+        raise AssertionError("expected VisionError")
+
+
+def test_resolve_model_never_blocks_when_listing_fails():
+    # unreachable list: keep what was asked for, else the constant
+    assert _with_models(None, lambda: tool.resolve_model(
+        "http://x", "anything", "cfg-v")) == "anything"
+    assert _with_models(None, lambda: tool.resolve_model(
+        "http://x", None, "cfg-v")) == "cfg-v"
+    assert _with_models(None, lambda: tool.resolve_model("http://x")) == "glm46v-vision"
 
 
 def _stub_chat(captured):
@@ -232,7 +260,8 @@ def test_handle_proceeds_when_model_vision_capable():
     tool.analyze = lambda *a, **k: "STUB"
     try:
         out = json.loads(tool.handle({"task": "ocr_transcribe", "images": ["x.png"]}))
-        assert out == {"task": "ocr_transcribe", "text": "STUB"}
+        assert out == {"task": "ocr_transcribe", "model": "glm46v-vision",
+                       "text": "STUB"}
     finally:
         tool.list_vision_models, tool.analyze = real_list, real_analyze
 
@@ -248,7 +277,8 @@ def test_handle_proceeds_when_listing_fails():
     try:
         out = json.loads(tool.handle(
             {"task": "ocr_transcribe", "images": ["x.png"], "model": "anything"}))
-        assert out == {"task": "ocr_transcribe", "text": "STUB"}
+        assert out["model"] == "anything"  # unvalidated: no list to check
+        assert out["text"] == "STUB"
     finally:
         tool.list_vision_models, tool.analyze = real_list, real_analyze
 
@@ -259,31 +289,28 @@ def test_config_resolves_without_hermes():
         tool.bind_config(None)
         cfg = tool._config()
         assert cfg["base_url"].startswith("http://")
-        assert cfg["model"] == "glm46v-vision"
+        assert cfg["model"] == ""  # unset stays unset: swap's list decides
 
         tool.bind_config(lambda key, default:
-                         {"base_url": "http://remote:9/", "model": ""}.get(key, default))
+                         {"base_url": "http://remote:9/", "model": "other-vision"}
+                         .get(key, default))
         cfg = tool._config()
         assert cfg["base_url"] == "http://remote:9"   # trailing slash stripped
-        assert cfg["model"] == "glm46v-vision"        # empty -> default, not ""
+        assert cfg["model"] == "other-vision"
     finally:
         tool.bind_config(saved)
 
 
-def test_schema_uses_the_configured_default_model():
-    real_list = tool.list_vision_models
-    saved = tool._CONFIG_GETTER
-    tool.list_vision_models = lambda base_url: ["glm46v-vision", "other-vision"]
+def test_handle_reports_the_model_it_used():
+    real_analyze = tool.analyze
+    tool.analyze = lambda *a, **k: "STUB"
     try:
-        tool.bind_config(lambda key, default:
-                         {"model": "other-vision"}.get(key, default))
-        prop = tool.schema()["parameters"]["properties"]["model"]
-        assert prop["default"] == "other-vision"
-        assert prop["enum"] == ["glm46v-vision", "other-vision"]
-        assert "other-vision" in prop["description"]
+        out = _with_models(["glm46v-vision"], lambda: json.loads(tool.handle(
+            {"task": "ocr_transcribe", "images": ["x.png"]})))
+        assert out["model"] == "glm46v-vision"
+        assert out["task"] == "ocr_transcribe" and out["text"] == "STUB"
     finally:
-        tool.list_vision_models = real_list
-        tool.bind_config(saved)
+        tool.analyze = real_analyze
 
 
 def test_every_task_has_a_prompt_and_sampling_defaults():
