@@ -43,7 +43,7 @@ tts.provider = pocket_tts
   → provider.stream(text)                 swap.stream_pcm() → SSE deltas,
                                           base64-decoded int16 PCM
 
-stt.provider = qwen3_asr
+stt.provider = qwen3_asr                  (stt_model decides which registers)
   → provider.transcribe(file)            swap.transcribe() → multipart POST
        language = caller → stt.qwen3_asr.language
   → {"success", "transcript", "provider"} — never raises
@@ -56,24 +56,22 @@ stt.provider = qwen3_asr
 | `base_url` | `""` | swap base; empty → `SWAP_BASE_URL`, then `SWAP_AUDIO_BASE_URL`, then `http://127.0.0.1:8080` |
 | `voice_pocket_tts` | `""` | PocketTTS voice, picked from a list; empty → `tts.pocket_tts.voice`, then `eve` |
 | `voice_qwen3_tts` | `""` | Qwen3 TTS voice, picked from a list; empty → `tts.qwen3_tts.voice`, then `bella` |
+| `stt_model` | `qwen3_asr` | which transcription model registers, and nothing else |
 
 One voice key per model: a static `config_schema` cannot make one field's
-choices follow another field's value, so the model names the key.
+choices follow another field's value.
 
-| Core key | Effect |
-|---|---|
-| `tts.provider` / `stt.provider` | which of these providers runs — set it in `hermes tools`, which lists them |
-| `tts.<model>.voice` | the voice, when the plugin key is left empty |
-| `stt.<model>.language` | transcription hint, when the caller passes none |
-
-Both defaults are empty on purpose: `get_config` returns a non-empty default
-before the env var or the core key is ever consulted.
+Which TTS model *runs* is not set here — `hermes tools` lists these providers
+and writes `tts.provider`. It lists no plugin STT provider (its Speech-to-Text
+rows are the built-ins), so `stt_model` is the only in-plugin control, and the
+two must agree: deselecting the configured model warns at load rather than
+going quiet. Empty defaults are deliberate — `get_config` returns a non-empty
+default before the env var or core key is consulted — and `tts.<model>.voice`
+or `stt.<model>.language` stay authoritative whenever the plugin key is empty.
 
 ## Testing
 
-```bash
-python3 tests/test_utils.py
-```
+`python3 tests/test_utils.py`
 
 Covers the base-URL precedence (including the legacy env name), the speech
 payload, voice-list parsing and failure, the health probe and its cache, voice
@@ -109,10 +107,11 @@ names, so disable the old one — `hermes plugins disable swap-audio`.
 - **Output is always `.wav`.** The speech endpoint ignores `response_format`
   and answers RIFF/WAVE, so `synthesize` corrects the extension instead of
   delivering a WAV named `.mp3`.
-- **The voice picker is here because Hermes has none.** `hermes tools` lists
-  the providers and writes `tts.provider`, but its rows carry no voice catalog
-  (`tools_config_providers.py:75`). The key defaults to empty so an existing
-  `tts.<model>.voice` keeps winning instead of being silently overridden.
+- **The voice and STT pickers are here because Hermes has none.** `hermes
+  tools` lists the TTS providers and writes `tts.provider`, but its rows carry
+  no voice catalog (`tools_config_providers.py:75`) and its STT rows are the
+  built-ins (`tools_config.py:183`). Voice keys default to empty so an
+  existing `tts.<model>.voice` keeps winning instead of being overridden.
 - **Every model-specific fact lives in `models.py`.** Adding a TTS or ASR model
   is one registry entry plus its id in the manifest; classes are built from it
   and a test fails if the two drift.

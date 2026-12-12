@@ -245,6 +245,9 @@ def test_manifest_mirrors_the_model_registry():
     # a voice picker exists for every TTS model and for nothing else
     voice_keys = {k for k in schema if k.startswith("voice_")}
     assert voice_keys == {tts_voice_key(m) for m in TTS_MODELS}
+    # the STT picker mirrors the STT registry, default included
+    assert schema["stt_model"]["choices"] == list(STT_MODELS)
+    assert schema["stt_model"]["default"] in STT_MODELS
     # models are addressed by their swap ids
     assert all(m.islower() for m in list(TTS_MODELS) + list(STT_MODELS))
 

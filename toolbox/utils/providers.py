@@ -33,6 +33,16 @@ def _core_section(section: str, provider: str, key: str) -> str:
         return ""
 
 
+def core_provider(section: str) -> str:
+    """``<section>.provider`` — which provider Hermes is configured to use."""
+    try:
+        from hermes_cli.config import load_config
+        node = (load_config() or {}).get(section)
+        return str((node or {}).get("provider") or "").strip() if isinstance(node, dict) else ""
+    except Exception:  # noqa: BLE001 - a config read must not break registration
+        return ""
+
+
 class _SwapTTS(TTSProvider):
     """Base for the swap TTS models: one POST per speak.
 
@@ -168,11 +178,18 @@ def _class_for(model_id: str) -> type:
     return _CLASSES[model_id]
 
 
-def all_providers(base_url: str, voices: dict[str, str] | None = None) -> list[Any]:
-    """Every provider this plugin registers: TTS models, then STT models."""
+def all_providers(base_url: str, voices: dict[str, str] | None = None,
+                  stt_model: str = "") -> list[Any]:
+    """Every provider this plugin registers: all TTS models, then the selected
+    STT model (all of them when *stt_model* is empty).
+
+    All TTS models register because ``hermes tools`` is what picks between
+    them; STT has no plugin picker there, so the plugin's own setting decides.
+    """
     voices = voices or {}
+    wanted_stt = ([stt_model] if stt_model in STT_MODELS else [])
     built = []
-    for model_id in list(TTS_MODELS) + list(STT_MODELS):
+    for model_id in list(TTS_MODELS) + (wanted_stt or list(STT_MODELS)):
         cls = _class_for(model_id)
         built.append(cls(base_url, voices.get(model_id, ""))
                      if issubclass(cls, _SwapTTS) else cls(base_url))
