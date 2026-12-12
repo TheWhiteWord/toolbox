@@ -299,6 +299,25 @@ def test_desired_with_defaults_applies_both_providers():
         "tts.provider": DEFAULT_TTS_MODEL, "stt.provider": DEFAULT_STT_MODEL}
 
 
+def test_truthy_accepts_what_a_settings_store_may_hold():
+    """The toggle arrives as a YAML bool, or as text if it was typed by hand."""
+    from toolbox.utils import _truthy
+
+    for yes in (True, "true", "1", "yes", "on", "TRUE", " On "):
+        assert _truthy(yes) is True, yes
+    for no in (False, None, "", "0", "false", "no", "off", "maybe"):
+        assert _truthy(no) is False, no
+
+
+def test_enforce_model_is_off_by_default():
+    """On by default would silently overrule Hermes' own provider choice."""
+    import yaml
+
+    schema = yaml.safe_load(MANIFEST.read_text())["config_schema"]
+    assert schema["enforce_model"]["type"] == "bool"
+    assert schema["enforce_model"]["default"] is False
+
+
 def test_manifest_declares_no_tools_and_a_safe_config_key():
     """No tools by design, and no reserved config root (get_config raises)."""
     import yaml

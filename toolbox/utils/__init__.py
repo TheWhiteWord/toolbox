@@ -39,6 +39,14 @@ from .swap import default_base
 logger = logging.getLogger(__name__)
 
 _SETTING_KEYS = ("tts_model", "stt_model")
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def _truthy(value) -> bool:
+    """A settings bool, however it was stored (YAML bool, or a typed string)."""
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in _TRUTHY
 
 
 def _settings(get) -> dict:
@@ -93,6 +101,23 @@ def _command(raw_args: str, get) -> str:
     return "\n".join(line.strip() for line in lines)
 
 
+def _session_hook(get) -> None:
+    """``on_session_start``: put the models back when nothing else will.
+
+    Only registered when ``enforce_model`` is on, so this never silently
+    overrides a deliberate choice in Hermes' own config. Hooks are fail-open;
+    this must not raise.
+    """
+    try:
+        lines, _ok = _apply_once(get, dry=False)
+    except Exception as exc:  # noqa: BLE001 - a hook must never break a session
+        logger.debug("toolbox-utils: could not re-assert the model choice: %s", exc)
+        return
+    changed = [line.strip() for line in lines if line.strip().startswith("set ")]
+    if changed:
+        logger.info("toolbox-utils: re-asserted %s", "; ".join(changed))
+
+
 def register(ctx) -> None:
     from . import providers
     from .models import DEFAULT_STT_MODEL, STT_MODELS, TTS_MODELS, tts_voice_key
@@ -126,6 +151,11 @@ def register(ctx) -> None:
             ctx.register_transcription_provider(provider)
         else:
             ctx.register_tts_provider(provider)
+
+    if _truthy(get("enforce_model", False)):
+        # Registered only when asked: with it off, Hermes' own tts.provider /
+        # stt.provider stay authoritative and nothing here writes at all.
+        ctx.register_hook("on_session_start", lambda **_kw: _session_hook(get))
 
     ctx.register_command(
         "utils",

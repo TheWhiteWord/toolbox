@@ -47,6 +47,7 @@ stt.provider = qwen3_asr
 hermes utils [--dry-run] · /utils [--dry-run]
   → models.py defaults + saved settings → tts.provider, stt.provider,
     tts.<model>.voice → load_config + save_config
+enforce_model = true → on_session_start → the same apply, only when drifted
 ```
 
 ## Configuration
@@ -58,29 +59,32 @@ hermes utils [--dry-run] · /utils [--dry-run]
 | `voice_pocket_tts` | `""` | PocketTTS voice; empty → `tts.pocket_tts.voice`, then `eve` |
 | `voice_qwen3_tts` | `""` | Qwen3 TTS voice; empty → `tts.qwen3_tts.voice`, then `bella` |
 | `stt_model` | `qwen3_asr` | transcription model to ask Hermes for |
+| `enforce_model` | `false` | re-assert the two providers at session start when they drifted |
 
 `tts_model` / `stt_model` are **intent**: `hermes utils` — or `/utils` inside a
 session — writes them (and `tts.<model>.voice` when set) into Hermes' own
 config, with the writer `hermes config set` uses. Nothing runs at load, and no
 hook fires on a settings save (`VALID_HOOKS` has no config event), so saving the
-form only records intent. `--dry-run` shows the diff; a rerun is a no-op. The
-native picker offers only a provider it can select, so after switching away from
-a swap model this command is the way back.
+form only records intent; `--dry-run` shows the diff and a rerun is a no-op.
+
+Set **`enforce_model`** to have the plugin own those keys: at every session
+start it re-asserts them if something else changed them, so switching away in
+Hermes' UI repairs itself. Off by default, because on would silently overrule a
+deliberate choice in the native config.
 
 One voice key per model: a static `config_schema` cannot make one field's
 choices follow another's. Empty defaults are deliberate — `get_config` returns
-the caller's default, never the schema's — so the real defaults live in
-`models.py` (`DEFAULT_*`) and a test pins them to the manifest.
+the caller's default, never the schema's — so the real ones live in `models.py`
+(`DEFAULT_*`), pinned to the manifest by a test.
 
 ## Testing
 
 `python3 tests/test_utils.py`
 
-Covers base-URL precedence (including the legacy env name), the speech payload,
-voice-list parsing and failure, the health cache, voice precedence, the
-multipart body, the error path, both envelopes, SSE decoding, the settings →
-config mapping (defaults, unknown values, the no-op case) and the manifest (no
-tools, no reserved key, registry mirror, matching defaults).
+Covers base-URL precedence (legacy env name included), the speech payload,
+voice lists, the health cache, voice precedence, the multipart body, the error
+path, both envelopes, SSE decoding, the settings → config mapping (defaults,
+unknown values, no-op), `enforce_model` parsing and the manifest checks.
 `providers.py` needs Hermes to import, so `validate` and a live run cover it.
 
 ## Install and verify
@@ -92,29 +96,25 @@ hermes utils --dry-run   # or /utils --dry-run in a session
 diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-utils toolbox/utils
 ```
 
-The install clones from git HEAD, so **commit before installing**. This plugin
-replaces the standalone `swap-audio` plugin: both register the same provider
-names, so disable the old one — `hermes plugins disable swap-audio`.
+The install clones from git HEAD, so **commit before installing**. Disable the
+standalone `swap-audio`: it registers the same provider names.
 
 ## Deliberate choices
 
 - **No tools, and that is the point.** `toolbox/audio` gives the agent
   `tts_read` / `tts_audiobook`; this replaces the machine's voice and ears.
   Keeping them separate lets a profile keep one and drop the other.
-- **The base URL is injected, not global.** `register()` resolves it once and
-  hands it to each provider, so a test can build providers without touching the
-  environment.
 - **`is_available()` probes `/health` with a 60 s cache.** The ABC asks for no
   network call, yet the picker paints often.
 - **Output is always `.wav`.** The speech endpoint ignores `response_format`
   and answers RIFF/WAVE, so `synthesize` corrects the extension.
-- **The write happens on a command, never at load.** A write in `register()`
-  would fire in the validate probe and on every start; a command is explicit.
+- **The write happens on a command or a session start, never at load.** A write
+  in `register()` would fire in the validate probe and on every start.
+- **The self-heal is opt-in.** `enforce_model` off keeps Hermes authoritative;
+  on means the plugin's settings win, which is a choice the user makes.
 - **The voice and STT pickers are here because Hermes has none.** Its TTS rows
   carry no voice catalog (`tools_config_providers.py:75`) and its STT rows are
   the built-ins (`tools_config.py:183`).
 - **Every model-specific fact lives in `models.py`.** Adding a model is one
   registry entry plus its id in the manifest; classes are built from it and a
   test fails if the two drift.
-- **The private core import is gone.** This reads `load_config()` instead of
-  `tools.tts_tool._load_tts_config`, keeping `validate` warning-free.
