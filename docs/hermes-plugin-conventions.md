@@ -43,6 +43,7 @@ Fields we use, and their real effect:
 | `kind` | load gating | `backend` (see above) |
 | `manifest_version` | schema level | `2` |
 | `provides_tools` | **audited** | `hermes plugins validate` fails on an undeclared registration; warns on a declared-but-unregistered tool (`hermes_cli/plugin_validate.py:537-561`). Must be exact. |
+| `provides_hooks` | **audited, same rule** | The hook names `register()` passes to `ctx.register_hook`. Same file, same comparison — so a hook that only registers under a non-default setting is missed by the probe, and one that registers by default must be declared or validation fails. |
 | `requires_hermes` | **load-blocking** | A mismatch records an error and skips the plugin *before import* (`hermes_cli/plugins_loader.py:659-665`). Only declare it if you mean it. |
 | `config_schema` | settings UI + validation | Section 4 |
 | `license`, `homepage`, `tags`, `label` | presentation | Cheap; improves the catalog card |
@@ -75,6 +76,11 @@ abandoned loaders block further loads (`:92-103`).
 
 Do not branch on `ctx.plugin_id == "hermes_validate_probe_plugin"` unless you
 must: a plugin whose `register()` is already side-effect-free never needs to.
+
+`validate` sees **one** configuration: the probe's `get_config` returns the
+default you pass to it, so a conditional registration is audited against
+whichever branch those defaults select. Declare the capability that branch
+registers — and remember the other branch is exercised only by a live load.
 
 ## 4. Configuration
 
