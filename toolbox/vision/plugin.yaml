@@ -1,7 +1,22 @@
+manifest_version: 2
 name: toolbox-vision
-version: 0.2.0
+version: 0.3.0
 description: "Curated image-analysis tasks on llama-swap's vision models: character sheets, setting documents, style blocks, OCR, continuity checks. The model parameter lists live vision-capable ids (perch metadata). No API key; swap must be running."
 author: TWW
+homepage: "https://github.com/TheWhiteWord/toolbox"
+tags:
+  - vision
+  - image-analysis
+  - ocr
 kind: backend
 provides_tools:
   - vision_analyze_task
+config_schema:
+  base_url:
+    type: str
+    default: "http://127.0.0.1:8080"
+    description: "llama-swap base URL; env fallback SWAP_BASE_URL."
+  model:
+    type: str
+    default: "glm46v-vision"
+    description: "Default vision model. Any vision-capable id from swap works; an unknown one is refused with the valid list."

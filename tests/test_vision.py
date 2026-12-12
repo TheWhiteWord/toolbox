@@ -253,6 +253,64 @@ def test_handle_proceeds_when_listing_fails():
         tool.list_vision_models, tool.analyze = real_list, real_analyze
 
 
+def test_config_resolves_without_hermes():
+    saved = tool._CONFIG_GETTER
+    try:
+        tool.bind_config(None)
+        cfg = tool._config()
+        assert cfg["base_url"].startswith("http://")
+        assert cfg["model"] == "glm46v-vision"
+
+        tool.bind_config(lambda key, default:
+                         {"base_url": "http://remote:9/", "model": ""}.get(key, default))
+        cfg = tool._config()
+        assert cfg["base_url"] == "http://remote:9"   # trailing slash stripped
+        assert cfg["model"] == "glm46v-vision"        # empty -> default, not ""
+    finally:
+        tool.bind_config(saved)
+
+
+def test_schema_uses_the_configured_default_model():
+    real_list = tool.list_vision_models
+    saved = tool._CONFIG_GETTER
+    tool.list_vision_models = lambda base_url: ["glm46v-vision", "other-vision"]
+    try:
+        tool.bind_config(lambda key, default:
+                         {"model": "other-vision"}.get(key, default))
+        prop = tool.schema()["parameters"]["properties"]["model"]
+        assert prop["default"] == "other-vision"
+        assert prop["enum"] == ["glm46v-vision", "other-vision"]
+        assert "other-vision" in prop["description"]
+    finally:
+        tool.list_vision_models = real_list
+        tool.bind_config(saved)
+
+
+def test_every_task_has_a_prompt_and_sampling_defaults():
+    from toolbox.vision.tasks import TASKS
+    for task_id, task in TASKS.items():
+        assert task["description"], task_id
+        assert len(task["prompt"]) > 100, task_id
+        assert isinstance(task["thinking"], bool), task_id
+        assert isinstance(task["max_tokens"], int) and task["max_tokens"] > 0, task_id
+
+
+def test_handle_refuses_missing_inputs_with_actionable_text():
+    """Indexing args would surface a bare "'images'" to the agent."""
+    real_list = tool.list_vision_models
+    tool.list_vision_models = lambda base_url: ["glm46v-vision"]
+    try:
+        import json as _json
+        out = _json.loads(tool.handle({"task": "ocr_transcribe"}))
+        assert "images is required" in out["error"]
+        out = _json.loads(tool.handle({"images": ["/tmp/a.png"]}))
+        assert "task is required" in out["error"]
+        out = _json.loads(tool.handle({"task": "ocr_transcribe", "images": []}))
+        assert "images is required" in out["error"]
+    finally:
+        tool.list_vision_models = real_list
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
