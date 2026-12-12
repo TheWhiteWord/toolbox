@@ -131,11 +131,14 @@ def test_health_is_cached_and_never_raises():
 
 
 def test_pick_voice_precedence():
-    assert swap.pick_voice("jean", "eve", ["alba"]) == "jean"
-    assert swap.pick_voice(None, "eve", ["alba"]) == "eve"
-    assert swap.pick_voice("", "", ["alba", "eve"]) == "alba"
-    assert swap.pick_voice(None, None, []) is None
-    assert swap.pick_voice("  ", "  ", ["x"]) == "x"
+    # the caller's order decides; the catalog is only the last resort
+    assert swap.pick_voice("jean", "eve") == "jean"
+    assert swap.pick_voice(None, "eve") == "eve"
+    assert swap.pick_voice("", "", available=["alba", "eve"]) == "alba"
+    assert swap.pick_voice(None, None) is None
+    assert swap.pick_voice("  ", "  ", available=["x"]) == "x"
+    # a model default beats the catalog, which is why qwen lands on bella
+    assert swap.pick_voice(None, "bella", available=["alba"]) == "bella"
 
 
 def test_transcribe_builds_a_multipart_body_and_returns_text():
@@ -226,6 +229,24 @@ def test_stream_yields_decoded_deltas_and_stops_at_done():
     with _stub_urlopen(lambda req, timeout: Stream(b"")):
         out = list(swap.stream_pcm("http://x", "hi", model="pocket_tts"))
     assert out == [b"\x01\x02"]  # a delta after [DONE] is never yielded
+
+
+def test_manifest_mirrors_the_model_registry():
+    """Hand-mirrored choices must agree with models.py, or a picker lies."""
+    import yaml
+    from toolbox.utils.models import TTS_MODELS, STT_MODELS, tts_voice_key
+
+    schema = yaml.safe_load(MANIFEST.read_text())["config_schema"]
+    for model_id, spec in TTS_MODELS.items():
+        key = tts_voice_key(model_id)
+        assert key in schema, key
+        assert schema[key]["choices"] == spec["voices"], model_id
+        assert spec["default_voice"] in spec["voices"], model_id
+    # a voice picker exists for every TTS model and for nothing else
+    voice_keys = {k for k in schema if k.startswith("voice_")}
+    assert voice_keys == {tts_voice_key(m) for m in TTS_MODELS}
+    # models are addressed by their swap ids
+    assert all(m.islower() for m in list(TTS_MODELS) + list(STT_MODELS))
 
 
 def test_manifest_declares_no_tools_and_a_safe_config_key():

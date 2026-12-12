@@ -200,10 +200,15 @@ def transcribe(base_url: str, file_path: str, *, model: str = "qwen3_asr",
     return str(data.get("text") or "")
 
 
-def pick_voice(explicit: Optional[str], configured: Optional[str],
+def pick_voice(*candidates: Optional[str],
                available: Optional[list[str]] = None) -> Optional[str]:
-    """Explicit voice, then the configured one, then swap's first voice."""
-    for candidate in (explicit, configured):
+    """The first non-empty candidate, else the first available voice.
+
+    Precedence is the caller's order (explicit, plugin setting, core config,
+    the model's own default); ``available`` is only consulted as a last
+    resort, so nothing pays for the catalog unless it has to.
+    """
+    for candidate in candidates:
         value = str(candidate or "").strip()
         if value:
             return value

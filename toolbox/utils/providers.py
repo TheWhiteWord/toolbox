@@ -1,9 +1,9 @@
 """Hermes provider adapters over :mod:`swap` — no agent tools here.
 
-Three registrations, all named by swap's model ids so the core config selects
-them: ``tts.provider: pocket_tts`` / ``qwen3_tts`` and ``stt.provider:
-qwen3_asr``. The base URL is injected by ``register()``; nothing is read from a
-module global.
+Which models exist is :mod:`models`; this module turns each entry into a
+provider instance. Names stay the swap model ids, so ``tts.provider`` /
+``stt.provider`` select them, and the base URL is injected by ``register()``
+rather than read from a module global.
 """
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from agent.transcription_provider import TranscriptionProvider
 from agent.tts_provider import TTSProvider
 
 from . import swap
-
-STREAM_SAMPLE_RATE = 24000
+from .models import STT_MODELS, TTS_MODELS
 
 
 def _core_section(section: str, provider: str, key: str) -> str:
@@ -34,28 +33,42 @@ def _core_section(section: str, provider: str, key: str) -> str:
         return ""
 
 
-def _core_voice(provider: str) -> str:
-    return _core_section("tts", provider, "voice")
-
-
-def _core_language(provider: str) -> str:
-    return _core_section("stt", provider, "language")
-
-
 class _SwapTTS(TTSProvider):
-    """Base for the two swap TTS models: one POST per speak."""
+    """Base for the swap TTS models: one POST per speak.
+
+    Everything model-specific comes from :data:`models.TTS_MODELS`, so a new
+    model needs no new class — only an entry and a manifest choice.
+    """
 
     model_id: str = ""
-    # Raw int16 mono PCM the SSE deltas carry (verified live on audiocpp 0.9.7).
-    streams_pcm = True
-    stream_sample_rate: Optional[int] = STREAM_SAMPLE_RATE
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, voice: str = "") -> None:
         self.base_url = base_url
+        self.voice = voice
+
+    @property
+    def _spec(self) -> dict:
+        return TTS_MODELS[self.model_id]
 
     @property
     def name(self) -> str:
         return self.model_id
+
+    @property
+    def display_name(self) -> str:
+        return self._spec["display_name"]
+
+    @property
+    def streams_pcm(self) -> bool:  # read per call, so it may follow config
+        return bool(self._spec["streams_pcm"])
+
+    @property
+    def stream_sample_rate(self) -> Optional[int]:
+        return self._spec["stream_sample_rate"]
+
+    def get_setup_schema(self) -> dict[str, Any]:
+        return {"name": self.display_name, "badge": self._spec["badge"],
+                "tag": self._spec["tag"], "env_vars": []}
 
     def is_available(self) -> bool:
         return swap.health(self.base_url)
@@ -68,12 +81,18 @@ class _SwapTTS(TTSProvider):
             return []
 
     def _voice(self, explicit: Optional[str]) -> Optional[str]:
-        """Explicit, then ``tts.<model>.voice``, then swap's first voice — the
-        catalog is only fetched when there is nothing to go on."""
-        configured = _core_voice(self.name)
-        if explicit or configured:
-            return swap.pick_voice(explicit, configured)
-        return swap.pick_voice(None, None, [v["id"] for v in self.list_voices()])
+        """Explicit, then this plugin's setting, then ``tts.<model>.voice``,
+        then the model's default, then swap's first voice.
+
+        The catalog is fetched only when nothing else decides, so the common
+        path costs no extra request.
+        """
+        chosen = swap.pick_voice(explicit, self.voice,
+                                 _core_section("tts", self.model_id, "voice"),
+                                 self._spec.get("default_voice"))
+        if chosen:
+            return chosen
+        return swap.pick_voice(available=[v["id"] for v in self.list_voices()])
 
     def stream(self, text: str, *, voice: Optional[str] = None,
                model: Optional[str] = None, format: str = "pcm",
@@ -96,54 +115,29 @@ class _SwapTTS(TTSProvider):
         return path
 
 
-class PocketTTS(_SwapTTS):
-    """pocket_tts: CPU, 26 packaged voices, no VRAM pressure, streams."""
+class _SwapASR(TranscriptionProvider):
+    """Base for the swap transcription models."""
 
-    model_id = "pocket_tts"
-
-    @property
-    def display_name(self) -> str:
-        return "PocketTTS (swap · CPU)"
-
-    def get_setup_schema(self) -> dict[str, Any]:
-        return {"name": self.display_name, "badge": "local · free",
-                "tag": "packaged voices, zero VRAM pressure; served by llama-swap",
-                "env_vars": []}
-
-
-class Qwen3TTS(_SwapTTS):
-    """qwen3_tts: GPU ICL voice cloning; offline mode, so no streaming."""
-
-    model_id = "qwen3_tts"
-    # Its swap entry launches offline-mode; stream() would 400. Flip together
-    # with a --mode streaming in the swap config if ever wanted.
-    streams_pcm = False
-    stream_sample_rate = None
-
-    @property
-    def display_name(self) -> str:
-        return "Qwen3 TTS clone (swap · GPU)"
-
-    def get_setup_schema(self) -> dict[str, Any]:
-        return {"name": self.display_name, "badge": "local · free",
-                "tag": "ICL voice cloning (bella, clara); evicts a loaded LLM "
-                       "while speaking",
-                "env_vars": []}
-
-
-class Qwen3ASR(TranscriptionProvider):
-    """qwen3_asr: file transcription over swap's OpenAI-shaped endpoint."""
+    model_id: str = ""
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
 
     @property
+    def _spec(self) -> dict:
+        return STT_MODELS[self.model_id]
+
+    @property
     def name(self) -> str:
-        return "qwen3_asr"
+        return self.model_id
 
     @property
     def display_name(self) -> str:
-        return "Qwen3 ASR (swap · CPU)"
+        return self._spec["display_name"]
+
+    def get_setup_schema(self) -> dict[str, Any]:
+        return {"name": self.display_name, "badge": self._spec["badge"],
+                "tag": self._spec["tag"], "env_vars": []}
 
     def is_available(self) -> bool:
         return swap.health(self.base_url)
@@ -152,15 +146,39 @@ class Qwen3ASR(TranscriptionProvider):
                    language: Optional[str] = None,
                    **extra: Any) -> dict[str, Any]:
         try:
-            text = swap.transcribe(self.base_url, file_path,
-                                   model=(model or self.name),
-                                   language=(language or _core_language(self.name)
-                                             or None))
+            text = swap.transcribe(
+                self.base_url, file_path, model=self.model_id,
+                language=language or _core_section("stt", self.model_id, "language") or None,
+            )
             return swap.ok_envelope(text, self.name)
         except Exception as exc:  # noqa: BLE001 - the ABC forbids raising
             return swap.error_envelope(self.name, exc)
 
 
-def all_providers(base_url: str) -> list[Any]:
-    """Every provider this plugin registers, in registration order."""
-    return [PocketTTS(base_url), Qwen3TTS(base_url), Qwen3ASR(base_url)]
+_CLASSES: dict[str, type] = {}
+
+
+def _class_for(model_id: str) -> type:
+    """One class per model id, built from the registry and cached, so a new
+    model needs no new class and ``isinstance`` stays stable per model."""
+    if model_id not in _CLASSES:
+        base = _SwapTTS if model_id in TTS_MODELS else _SwapASR
+        name = "".join(part.capitalize() for part in model_id.split("_"))
+        _CLASSES[model_id] = type(name, (base,), {"model_id": model_id})
+    return _CLASSES[model_id]
+
+
+def all_providers(base_url: str, voices: dict[str, str] | None = None) -> list[Any]:
+    """Every provider this plugin registers: TTS models, then STT models."""
+    voices = voices or {}
+    built = []
+    for model_id in list(TTS_MODELS) + list(STT_MODELS):
+        cls = _class_for(model_id)
+        built.append(cls(base_url, voices.get(model_id, ""))
+                     if issubclass(cls, _SwapTTS) else cls(base_url))
+    return built
+
+
+def is_transcription(provider: Any) -> bool:
+    """Which registrar to call — TTS and transcription have separate ones."""
+    return isinstance(provider, TranscriptionProvider)
