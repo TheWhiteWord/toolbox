@@ -1,0 +1,251 @@
+"""Checks for the utils category — `python tests/test_utils.py`.
+
+No Hermes, no network: the HTTP layer is exercised through a stubbed
+`urllib.request.urlopen`. `providers.py` imports the Hermes provider ABCs, so
+it is covered by `hermes plugins validate` and a live run instead; the policy
+it applies (voice precedence, envelopes) lives in `swap.py`, tested here.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from toolbox.utils import swap  # noqa: E402
+
+MANIFEST = Path(__file__).resolve().parents[1] / "toolbox/utils/plugin.yaml"
+TMP = Path("/tmp")
+
+
+class _Resp(io.BytesIO):
+    """Minimal urlopen response: context manager, .status, iteration."""
+
+    def __init__(self, body: bytes, status: int = 200):
+        super().__init__(body)
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+@contextmanager
+def _stub_urlopen(handler):
+    """Patch urlopen; yields the list of requests seen."""
+    seen: list = []
+    real = urllib.request.urlopen
+
+    def fake(req, timeout=None):
+        seen.append(req)
+        return handler(req, timeout)
+
+    urllib.request.urlopen = fake
+    try:
+        yield seen
+    finally:
+        urllib.request.urlopen = real
+
+
+def _capture(payload: dict, body: bytes = b"RIFF"):
+    def handler(req, timeout):
+        if getattr(req, "data", None):
+            payload.update(json.loads(req.data.decode()))
+        return _Resp(body)
+    return handler
+
+
+def test_default_base_prefers_swap_base_url():
+    saved = {k: os.environ.get(k) for k in swap.BASE_ENV}
+    try:
+        for k in swap.BASE_ENV:
+            os.environ.pop(k, None)
+        assert swap.default_base() == swap.DEFAULT_BASE
+
+        os.environ["SWAP_AUDIO_BASE_URL"] = "http://legacy:9/"
+        assert swap.default_base() == "http://legacy:9"  # legacy name still works
+
+        os.environ["SWAP_BASE_URL"] = "http://current:7/"
+        assert swap.default_base() == "http://current:7"  # and the toolbox name wins
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def test_speech_asks_for_wav_and_carries_the_voice():
+    payload: dict = {}
+    with _stub_urlopen(_capture(payload, b"RIFFxxxx")):
+        audio = swap.speech("http://x", "hello", model="pocket_tts", voice="eve")
+    assert audio == b"RIFFxxxx"
+    assert payload == {"model": "pocket_tts", "input": "hello",
+                       "response_format": "wav", "voice": "eve"}
+
+
+def test_speech_omits_voice_when_none():
+    payload: dict = {}
+    with _stub_urlopen(_capture(payload)):
+        swap.speech("http://x", "hi", model="qwen3_tts", voice=None)
+    assert "voice" not in payload
+
+
+def test_voices_parses_the_catalog_and_drops_empties():
+    body = json.dumps({"voices": ["alba", "eve", "", "  "]}).encode()
+    with _stub_urlopen(lambda req, timeout: _Resp(body)):
+        assert swap.voices("http://x", "pocket_tts") == ["alba", "eve"]
+
+
+def test_voices_raises_swap_error_on_a_bad_answer():
+    with _stub_urlopen(lambda req, timeout: _Resp(b"not json")):
+        try:
+            swap.voices("http://x", "pocket_tts")
+        except swap.SwapError as exc:
+            assert "unreadable voice list" in str(exc)
+        else:
+            raise AssertionError("expected SwapError")
+
+
+def test_health_is_cached_and_never_raises():
+    swap._health_cache.clear()
+    with _stub_urlopen(lambda req, timeout: _Resp(b"ok")) as seen:
+        assert swap.health("http://cache-test", ttl=60) is True
+        assert swap.health("http://cache-test", ttl=60) is True
+        assert len(seen) == 1  # second call answered from the cache
+        assert swap.health("http://cache-test", ttl=0) is True
+        assert len(seen) == 2  # ttl=0 forces a fresh probe
+
+    def boom(req, timeout):
+        raise OSError("connection refused")
+
+    swap._health_cache.clear()
+    with _stub_urlopen(boom):
+        assert swap.health("http://down", ttl=0) is False
+    swap._health_cache.clear()
+
+
+def test_pick_voice_precedence():
+    assert swap.pick_voice("jean", "eve", ["alba"]) == "jean"
+    assert swap.pick_voice(None, "eve", ["alba"]) == "eve"
+    assert swap.pick_voice("", "", ["alba", "eve"]) == "alba"
+    assert swap.pick_voice(None, None, []) is None
+    assert swap.pick_voice("  ", "  ", ["x"]) == "x"
+
+
+def test_transcribe_builds_a_multipart_body_and_returns_text():
+    seen: dict = {}
+
+    def handler(req, timeout):
+        seen["body"] = req.data
+        seen["ctype"] = req.headers.get("Content-type", "")
+        return _Resp(json.dumps({"text": "hello world"}).encode())
+
+    audio_file = TMP / "tb_utils_test.mp3"
+    audio_file.write_bytes(b"ID3fakeaudio")
+    try:
+        with _stub_urlopen(handler):
+            text = swap.transcribe("http://x", str(audio_file),
+                                   model="qwen3_asr", language="en")
+        assert text == "hello world"
+        body = seen["body"]
+        assert b'name="model"\r\n\r\nqwen3_asr' in body
+        assert b'name="language"\r\n\r\nen' in body
+        assert b'filename="tb_utils_test.mp3"' in body
+        assert b"Content-Type: audio/mpeg" in body  # mime from the extension
+        assert b"ID3fakeaudio" in body
+        assert "multipart/form-data; boundary=" in seen["ctype"]
+    finally:
+        audio_file.unlink(missing_ok=True)
+
+
+def test_transcribe_omits_language_when_not_given():
+    seen: dict = {}
+
+    def handler(req, timeout):
+        seen["body"] = req.data
+        return _Resp(json.dumps({"text": ""}).encode())
+
+    f = TMP / "tb_utils_test.wav"
+    f.write_bytes(b"RIFF")
+    try:
+        with _stub_urlopen(handler):
+            assert swap.transcribe("http://x", str(f)) == ""
+        assert b'name="language"' not in seen["body"]
+        assert b"Content-Type: audio/wav" in seen["body"]
+    finally:
+        f.unlink(missing_ok=True)
+
+
+def test_transcribe_raises_swap_error_on_http_failure():
+    def handler(req, timeout):
+        raise urllib.error.HTTPError("http://x", 415, "Unsupported", {},
+                                     io.BytesIO(b"unsupported audio"))
+
+    f = TMP / "tb_utils_err.wav"
+    f.write_bytes(b"RIFF")
+    try:
+        with _stub_urlopen(handler):
+            swap.transcribe("http://x", str(f))
+    except swap.SwapError as exc:
+        assert "415" in str(exc) and "unsupported audio" in str(exc)
+    else:
+        raise AssertionError("expected SwapError")
+    finally:
+        f.unlink(missing_ok=True)
+
+
+def test_envelopes_match_the_transcription_abc():
+    assert swap.ok_envelope("text", "qwen3_asr") == {
+        "success": True, "transcript": "text", "provider": "qwen3_asr"}
+    bad = swap.error_envelope("qwen3_asr", ValueError("nope"))
+    assert bad["success"] is False and bad["transcript"] == ""
+    assert bad["provider"] == "qwen3_asr" and "nope" in bad["error"]
+
+
+def test_stream_yields_decoded_deltas_and_stops_at_done():
+    import base64
+
+    chunk = base64.b64encode(b"\x01\x02").decode()
+    lines = [
+        b'data: {"type": "speech.audio.delta", "audio": "%s"}\n' % chunk.encode(),
+        b'data: {"type": "speech.started"}\n',
+        b"data: [DONE]\n",
+        b'data: {"type": "speech.audio.delta", "audio": "%s"}\n' % chunk.encode(),
+    ]
+
+    class Stream(_Resp):
+        def __iter__(self):
+            return iter(lines)
+
+    with _stub_urlopen(lambda req, timeout: Stream(b"")):
+        out = list(swap.stream_pcm("http://x", "hi", model="pocket_tts"))
+    assert out == [b"\x01\x02"]  # a delta after [DONE] is never yielded
+
+
+def test_manifest_declares_no_tools_and_a_safe_config_key():
+    """No tools by design, and no reserved config root (get_config raises)."""
+    import yaml
+
+    manifest = yaml.safe_load(MANIFEST.read_text())
+    assert manifest["manifest_version"] == 2
+    assert manifest["name"] == "toolbox-utils"
+    assert not manifest.get("provides_tools")
+    reserved = {"model", "plugins", "security", "settings"}
+    schema = manifest["config_schema"]
+    assert not [k for k in schema if k.split(".")[0].lower() in reserved]
+    # an empty default is what lets the env var take effect
+    assert schema["base_url"]["default"] == ""
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print(f"PASS {name}")
+    print("all checks passed")

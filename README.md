@@ -25,11 +25,15 @@ pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolb
 
 ## Categories
 
+`utils` is the category for what does not expose tools — it complements
+Hermes itself (voice, ears) instead of extending the agent.
+
 | Category | Tools | Status |
 |---|---|---|
 | `toolbox/audio` | `tts_audiobook` (GPU clone, long narration), `tts_read` (CPU pocket_tts, read-to-file) | active |
-| `toolbox/vision` | `vision_analyze_task` — curated task prompts (character sheet, setting doc, style block, OCR, continuity) over swap's vision models; `model` resolved per call from swap's vision-capable ids (perch metadata) | active |
+| `toolbox/vision` | `vision_analyze_task` — curated task prompts (character sheet, setting doc, style block, OCR, continuity) over swap's vision models; the model is a user setting picked from the manifest's list | active |
 | `toolbox/web` | search: `searxng_search` (scoped keyword search), `searxng_entity` (Wikipedia/Wikidata facts), `searxng_suggest`, `searxng_catalog`; extraction: `firecrawl_scrape` (one page with focus/toc/section/must_contain views, screenshot to file), `firecrawl_map` (sitemap URL discovery), `firecrawl_crawl` (bounded site walk), `firecrawl_batch_scrape` (parallel pages); skill: `web-research` (routing + deep-research workflow) | active |
+| `toolbox/utils` | **no tools** — capabilities that change Hermes itself: TTS providers `pocket_tts` (CPU) and `qwen3_tts` (GPU clone), STT provider `qwen3_asr`, all served by swap | active |
 
 ## Conventions
 
@@ -41,7 +45,9 @@ pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolb
   only what the agent must know to fill the value correctly.
 - Logic modules carry **zero Hermes imports** (plain HTTP/filesystem) —
   unit-testable outside Hermes, importable by any app. The plugin layer is
-  schemas + thin handlers only.
+  schemas + thin handlers only. The one exception is a provider adapter
+  (`toolbox/utils/providers.py`): it must subclass Hermes's ABC, so it stays
+  a thin shim over a Hermes-free transport module.
 - Stdlib only. `wave`/`io` for WAV merge, `urllib` for HTTP.
 - **Every category has a `README.md`** that explains its architecture —
   what it is, the file map, the data flow, its config keys, how to test

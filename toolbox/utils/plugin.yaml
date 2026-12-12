@@ -1,0 +1,17 @@
+manifest_version: 2
+name: toolbox-utils
+version: 0.1.0
+description: "Local TTS (pocket_tts on CPU, qwen3_tts on GPU) and STT (qwen3_asr) for Hermes itself, served by llama-swap's audio models. Registers providers, not agent tools: select them with tts.provider / stt.provider. No API key; swap must be running."
+author: TWW
+homepage: "https://github.com/TheWhiteWord/toolbox"
+tags:
+  - audio
+  - tts
+  - stt
+  - backend
+kind: backend
+config_schema:
+  base_url:
+    type: str
+    default: ""
+    description: "llama-swap base URL. Empty uses SWAP_BASE_URL, then SWAP_AUDIO_BASE_URL, then http://127.0.0.1:8080."
