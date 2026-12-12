@@ -43,6 +43,13 @@ pip install git+https://github.com/TheWhiteWord/toolbox.git   # apps: from toolb
   unit-testable outside Hermes, importable by any app. The plugin layer is
   schemas + thin handlers only.
 - Stdlib only. `wave`/`io` for WAV merge, `urllib` for HTTP.
+- **Every category has a `README.md`** that explains its architecture —
+  what it is, the file map, the data flow, its config keys, how to test
+  and install it, and what it deliberately does not do. `docs/` holds
+  only documentation that describes the system as it is now: external
+  API surfaces, protocols, operational procedures. No plans, phase
+  tables or job specs — `git log` is the history. See
+  [docs/hermes-plugin-conventions.md](docs/hermes-plugin-conventions.md).
 - Ported pieces keep their provenance: `audiobook.py` logic descends from
   `Toolbox_API/app/tools/audiobook.py` + `services/tts_qwen.py` (numpy/soundfile
   merge replaced by a stdlib `wave` implementation).

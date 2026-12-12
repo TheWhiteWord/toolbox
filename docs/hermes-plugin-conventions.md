@@ -219,6 +219,59 @@ diff -r --exclude=__pycache__ ~/.hermes/plugins/<name> toolbox/<cat>
   it over its siblings. No endpoints, config keys, or pipeline mechanics.
 - A category never imports another category.
 
+## 10. A README per plugin, and a `docs/` that earns its place
+
+### `README.md` is mandatory, at the plugin root
+
+It is the **architecture document** for that category, and its reader is
+someone — human or agent — who has just landed in the directory knowing
+nothing. If they cannot answer "what is this, how is it wired, how do I run
+it, what can I safely change" from the README alone, the README is wrong.
+
+Required, in this order:
+
+1. **What it is** — two or three lines. What the tools do, what they sit on
+   top of, what must be running.
+2. **File map** — one line per file, saying what lives in it.
+3. **Data flow** — how a call travels: entry point → handler → logic module →
+   backend → back, and where output is shaped.
+4. **Configuration** — the keys, their source, their defaults.
+5. **Testing** — the exact commands, and what each suite covers.
+6. **Install and verify** — the commands, including the `diff` that catches a
+   stale install (§8).
+7. **Deliberate choices** — what is intentionally not handled, so the next
+   reader does not "fix" a decision.
+
+Banned, because the repository already remembers it:
+
+- history — phases, "we first tried", "agreed on `<date>`", what an earlier
+  version did, resolved incidents;
+- changelogs and per-version notes (that is `git log`);
+- TODOs describing work that was dropped;
+- comments or prose explaining a decision that is visible in the code.
+
+Target 60–120 lines. Longer means a section belongs in `docs/`.
+
+### `docs/` holds only what describes the system as it is now
+
+Keep a document there when it describes something the code depends on and
+that cannot be re-derived from the code quickly:
+
+- an external API surface (endpoints, options, response shapes, error
+  shapes) — the backend's contract, verified against its source or a live
+  instance;
+- an operational procedure (how a service is wired, how to fix a known
+  failure);
+- a protocol or file format.
+
+Delete the moment it becomes history: plans, phase tables, gap analyses, job
+specs, "why we changed this last month". `git log` keeps them forever, and a
+reader standing in the directory is not helped by them. There is no `plan.md`,
+`todo.md`, `job-*.md`, `*-analysis.md` or `CHANGELOG.md` inside a plugin.
+
+Every file left in `docs/` is linked from the README. A doc nobody links is
+either linked or deleted — unused documentation rots into a lie.
+
 ---
 
 ## Where Hermes contradicts itself
@@ -251,10 +304,11 @@ work list; fix in the order given.
 | 6 | Installed copy stale vs repo | — | — | **fixed 0.4.0** — reinstalled from `file://…#toolbox/web` | §8 |
 | 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | **fixed 0.4.0** — `job_deadline_s`, clamped to 360 | §6 |
 | 8 | Missing presentation fields (`license`, `homepage`, `tags`) | open | open | `homepage` + `tags` added; no `license` in the repo to declare | §2 |
+| 9 | No plugin `README.md`; `docs/` carries plans, phase tables and job specs | **missing** | **missing** | **fixed 0.4.2** — README written, `docs/` reduced to the two API surfaces | §10 |
 
-`toolbox/web` is compliant as of v0.4.1 and verified with
+`toolbox/web` is compliant as of v0.4.2 and verified with
 `hermes plugins validate` on both the repo directory and the installed copy.
-`audio` and `vision` still violate 1, 3 and 8 — same fix, same order
+`audio` and `vision` still violate 1, 3, 8 and 9 — same fix, same order
 (**job two**).
 
 Item 5 + 6 were the serious ones: the `web-research` skill had **never
