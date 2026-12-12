@@ -109,6 +109,17 @@ Other rules:
 - **Never read `config.yaml` yourself.** Hand-parsing a top-level
   `<plugin>:` block bypasses validation, the settings UI, per-profile homes,
   and the probe's stub.
+- **One exception: inheriting a core preference.** When Hermes already owns a
+  core key that answers the same question — `tts.<provider>.voice` for a
+  speech plugin — read it as the *lowest-precedence* fallback beneath your own
+  setting, through `hermes_cli.config.load_config()` at a dotted path, never by
+  hand-parsing YAML. `get_config_value` is unusable here: it is schema-gated
+  and *prints* rather than returns for keys it does not know.
+  Precedence is: plugin setting → core key → your constant. To make the middle
+  step reachable, the corresponding `config_schema` key must default to `""`
+  (an unset key otherwise resolves to your non-empty default and the
+  inheritance never fires). Never invent the core key: if Hermes has no such
+  key, there is nothing to inherit.
 - **No absolute user paths as defaults.** Derive defaults from
   `Path.home()` / `tempfile.gettempdir()` or make the key required.
 - Credentials use `type: secret`, which stores the value in `.env` under
