@@ -33,7 +33,7 @@ Five tasks, one per job rather than one tool per job:
 ```
 agent → registry.dispatch
       → tool.handle
-           _config()              base_url, configured model ("" = unset)
+           _config()              base_url, vision_model ("" = unset)
            resolve_model()        GET /v1/models: configured → first → constant
       → vision.analyze
            tasks.TASKS[task]      prompt + thinking flag + max_tokens
@@ -57,9 +57,9 @@ stored at `plugins.entries.toolbox-vision.settings.*`):
 | Key | Default | Meaning |
 |---|---|---|
 | `base_url` | `http://127.0.0.1:8080` | llama-swap base; env fallback `SWAP_BASE_URL` |
-| `model` | `""` | the vision model, picked from a list; empty = auto |
+| `vision_model` | `""` | the vision model, picked from a list; empty = auto |
 
-`model` renders as a picker and is never the agent's choice. Hermes reads
+`vision_model` renders as a picker and is never the agent's choice. Hermes reads
 `config_schema` statically, so the choices are shipped in `plugin.yaml`:
 **add a new vision model's id there (and in the repo copy) to select it.**
 Per call, swap's list decides the rest — a configured id is refused with the
@@ -102,6 +102,10 @@ copy by hand and the `diff` reports them as `Only in …`.
 - **Thinking off rides on `reasoning_effort: "none"`.** That is the only
   thinking-off signal an OpenAI-compatible client has. Thinking on sends no
   effort field and lets the template default.
+- **The setting is `vision_model`, not `model`.** A plugin key may not start
+  with a core root — `model`, `plugins`, `security`, `settings` are reserved
+  (`hermes_cli/plugins_state.py:14`) — and `get_config` raises for one, so
+  `model` read as permanently unset and never appeared in the form.
 - **The model is a user setting, not an agent parameter.** Which model runs
   is a machine decision, answered once for every call; a per-call parameter
   only invites the agent to guess. The reply names the model that ran. The

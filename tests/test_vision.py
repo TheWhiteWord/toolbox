@@ -52,12 +52,22 @@ def test_manifest_offers_a_model_picker():
     """A dropdown needs a non-empty `choices` list: that is all Hermes reads."""
     import yaml
     manifest = Path(__file__).resolve().parents[1] / "toolbox/vision/plugin.yaml"
-    spec = yaml.safe_load(manifest.read_text())["config_schema"]["model"]
+    spec = yaml.safe_load(manifest.read_text())["config_schema"]["vision_model"]
     choices = spec["choices"]
     assert isinstance(choices, list) and choices
     assert all(isinstance(c, str) and c.strip() for c in choices)
     # the auto-pick preference must be reachable from the picker
     assert vision.DEFAULT_MODEL in choices
+
+
+def test_config_keys_avoid_the_reserved_core_roots():
+    """`get_config` raises for a key starting with a core root, silently
+    killing the setting (hermes_cli/plugins_state.py:14)."""
+    import yaml
+    reserved = {"model", "plugins", "security", "settings"}
+    manifest = Path(__file__).resolve().parents[1] / "toolbox/vision/plugin.yaml"
+    schema = yaml.safe_load(manifest.read_text())["config_schema"]
+    assert not [k for k in schema if k.split(".")[0].lower() in reserved]
 
 
 def test_schema_builds_without_any_network_call():
@@ -252,7 +262,7 @@ def test_handle_rejects_a_configured_non_vision_model():
     real_list, saved = tool.list_vision_models, tool._CONFIG_GETTER
     tool.list_vision_models = lambda base_url: ["glm46v-vision", "qwen-35B-A3B"]
     try:
-        tool.bind_config(lambda key, default: {"model": "plain-chat"}.get(key, default))
+        tool.bind_config(lambda key, default: {"vision_model": "plain-chat"}.get(key, default))
         out = json.loads(tool.handle({"task": "ocr_transcribe", "images": ["x.png"]}))
         assert "plain-chat" in out["error"]
         assert "glm46v-vision" in out["error"]
@@ -294,14 +304,14 @@ def test_config_resolves_without_hermes():
         tool.bind_config(None)
         cfg = tool._config()
         assert cfg["base_url"].startswith("http://")
-        assert cfg["model"] == ""  # unset stays unset: swap's list decides
+        assert cfg["vision_model"] == ""  # unset stays unset: swap decides
 
         tool.bind_config(lambda key, default:
-                         {"base_url": "http://remote:9/", "model": "other-vision"}
+                         {"base_url": "http://remote:9/", "vision_model": "other-vision"}
                          .get(key, default))
         cfg = tool._config()
         assert cfg["base_url"] == "http://remote:9"   # trailing slash stripped
-        assert cfg["model"] == "other-vision"
+        assert cfg["vision_model"] == "other-vision"
     finally:
         tool.bind_config(saved)
 
@@ -324,7 +334,7 @@ def test_handle_uses_the_configured_model():
     seen = {}
     tool.analyze = lambda base_url, task_id, images, **kw: seen.update(kw) or "STUB"
     try:
-        tool.bind_config(lambda key, default: {"model": "qwen-35B-A3B"}.get(key, default))
+        tool.bind_config(lambda key, default: {"vision_model": "qwen-35B-A3B"}.get(key, default))
         out = _with_models(["glm46v-vision", "qwen-35B-A3B"], lambda: json.loads(tool.handle(
             {"task": "ocr_transcribe", "images": ["x.png"]})))
         assert seen["model"] == "qwen-35B-A3B"

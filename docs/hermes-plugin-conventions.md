@@ -120,6 +120,17 @@ Other rules:
   (an unset key otherwise resolves to your non-empty default and the
   inheritance never fires). Never invent the core key: if Hermes has no such
   key, there is nothing to inherit.
+- **A key may not start with `model`, `plugins`, `security` or `settings`.**
+  Those are reserved core roots (`hermes_cli/plugins_state.py:14`) and
+  `ctx.get_config` **raises** `ValueError` for them. A defensive getter that
+  catches every exception turns that raise into "value absent", so the setting
+  is silently ignored and never appears in the settings form (whose renderer
+  skips the same key). Name it `vision_model`, not `model`.
+- **A `choices` list is what makes a field a picker.** `config_schema` is read
+  verbatim from the installed `plugin.yaml`; there is no hook to fill choices
+  from a backend, so a picker's list is maintained by hand. `save_plugin_settings`
+  refuses a value outside `choices`, so a stale list blocks the newer value —
+  keep it current.
 - **No absolute user paths as defaults.** Derive defaults from
   `Path.home()` / `tempfile.gettempdir()` or make the key required.
 - Credentials use `type: secret`, which stores the value in `.env` under

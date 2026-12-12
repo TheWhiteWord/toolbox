@@ -16,10 +16,10 @@ config_schema:
     type: str
     default: "http://127.0.0.1:8080"
     description: "llama-swap base URL; env fallback SWAP_BASE_URL."
-  model:
+  vision_model:
     type: str
     default: ""
     choices:
       - glm46v-vision
       - qwen-35B-A3B
-    description: "Vision model for every vision tool. The list is the set swap serves; edit it when you add a model. Empty takes the first vision-capable id swap reports."
+    description: "Model for every vision tool. The list is what swap serves; edit it when you add one. Empty takes the first vision-capable id swap reports."

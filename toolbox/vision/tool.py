@@ -18,8 +18,8 @@ the resolver is bound at registration (:func:`bind_config`), so the logic
 module stays Hermes-free. Unbound — unit tests, other applications — the
 env-var fallback and the defaults below apply.
 
-    base_url   llama-swap          (env SWAP_BASE_URL)
-    model      vision model id; empty = let swap's list decide
+    base_url      llama-swap       (env SWAP_BASE_URL)
+    vision_model  model id; empty = let swap's list decide
 """
 from __future__ import annotations
 
@@ -57,7 +57,9 @@ def _config() -> dict:
         "base_url": str(get("base_url", SWAP_BASE)).rstrip("/"),
         # Empty means unset: resolve_model then reads swap's list. Forcing a
         # constant here would pin every install to a model it may not have.
-        "model": str(get("model", "") or "").strip(),
+        # Not "model": a plugin setting may not start with a core root
+        # (hermes_cli/plugins_state.py:14 reserves model/plugins/security/settings).
+        "vision_model": str(get("vision_model", "") or "").strip(),
     }
 
 
@@ -142,7 +144,7 @@ def handle(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes sessi
         if not images:
             return json.dumps({"error": "images is required; pass one or more "
                                         "image file paths"})
-        model = resolve_model(cfg["base_url"], cfg["model"])
+        model = resolve_model(cfg["base_url"], cfg["vision_model"])
         text = analyze(
             cfg["base_url"],
             task_id,
