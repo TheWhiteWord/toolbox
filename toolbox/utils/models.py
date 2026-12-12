@@ -47,6 +47,14 @@ STT_MODELS: dict[str, dict] = {
 }
 
 
+# A schema default is what the settings form *shows*; it is not a runtime
+# default. ``ctx.get_config`` returns the default its caller passes, so these
+# constants are what the code actually falls back to — plugin.yaml mirrors them
+# and a test keeps the two equal.
+DEFAULT_TTS_MODEL = "pocket_tts"
+DEFAULT_STT_MODEL = "qwen3_asr"
+
+
 def tts_voice_key(model_id: str) -> str:
     """Plugin settings key holding the voice for *model_id*.
 

@@ -250,6 +250,10 @@ def test_manifest_mirrors_the_model_registry():
     assert schema["stt_model"]["default"] in STT_MODELS
     assert schema["tts_model"]["choices"] == list(TTS_MODELS)
     assert schema["tts_model"]["default"] in TTS_MODELS
+    # the runtime defaults are code (get_config ignores schema defaults)
+    from toolbox.utils.models import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL
+    assert schema["tts_model"]["default"] == DEFAULT_TTS_MODEL
+    assert schema["stt_model"]["default"] == DEFAULT_STT_MODEL
     # models are addressed by their swap ids
     assert all(m.islower() for m in list(TTS_MODELS) + list(STT_MODELS))
 
@@ -283,6 +287,16 @@ def test_changes_reports_only_what_would_move():
     # a missing section reads as None rather than raising
     assert apply.changes({}, {"tts.provider": "pocket_tts"}) == [
         ("tts.provider", None, "pocket_tts")]
+
+
+def test_desired_with_defaults_applies_both_providers():
+    """With no plugin settings saved, the registry defaults still apply —
+    ctx.get_config returns the caller's default, never the schema's."""
+    from toolbox.utils.models import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL
+
+    assert apply.desired({"tts_model": DEFAULT_TTS_MODEL,
+                          "stt_model": DEFAULT_STT_MODEL}) == {
+        "tts.provider": DEFAULT_TTS_MODEL, "stt.provider": DEFAULT_STT_MODEL}
 
 
 def test_manifest_declares_no_tools_and_a_safe_config_key():

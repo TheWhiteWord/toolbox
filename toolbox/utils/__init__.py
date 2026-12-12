@@ -42,11 +42,17 @@ _SETTING_KEYS = ("tts_model", "stt_model")
 
 
 def _settings(get) -> dict:
-    """Every setting this plugin acts on, resolved through ``ctx.get_config``."""
-    from .models import TTS_MODELS, tts_voice_key
+    """Every setting this plugin acts on, resolved through ``ctx.get_config``.
 
-    keys = list(_SETTING_KEYS) + [tts_voice_key(m) for m in TTS_MODELS]
-    return {key: str(get(key, "") or "").strip() for key in keys}
+    The defaults are passed here because ``get_config`` returns the caller's
+    default for an unset key — the schema default is only what the settings
+    form displays.
+    """
+    from .models import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL, TTS_MODELS, tts_voice_key
+
+    defaults = {"tts_model": DEFAULT_TTS_MODEL, "stt_model": DEFAULT_STT_MODEL}
+    defaults.update({tts_voice_key(m): "" for m in TTS_MODELS})
+    return {key: str(get(key, value) or "").strip() for key, value in defaults.items()}
 
 
 def _cli_setup(parser) -> None:
@@ -76,7 +82,7 @@ def _cli_handler(args, get) -> int:
 
 def register(ctx) -> None:
     from . import providers
-    from .models import STT_MODELS, TTS_MODELS, tts_voice_key
+    from .models import DEFAULT_STT_MODEL, STT_MODELS, TTS_MODELS, tts_voice_key
 
     def get(key, default):
         try:
@@ -90,7 +96,7 @@ def register(ctx) -> None:
     # field's choices depend on another's value.
     voices = {model_id: str(get(tts_voice_key(model_id), "") or "").strip()
               for model_id in TTS_MODELS}
-    stt_model = str(get("stt_model", "") or "").strip()
+    stt_model = str(get("stt_model", DEFAULT_STT_MODEL) or "").strip()
 
     # Deselecting the model Hermes is configured to use would stop STT working
     # with no other sign, so say it once at load instead.
