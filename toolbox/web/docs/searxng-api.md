@@ -1,11 +1,10 @@
-# SearXNG API surface research (Phase 1)
+# SearXNG API surface
 
 Instance: `http://127.0.0.1:8888` (docker, autostart).
 **Version: 2026.12.6+410179429** (master build, from `/config`). JSON format
 enabled, limiter disabled, `public_instance: false`, default safesearch 0,
 autocomplete provider: duckduckgo. **261 engines in config, 80 enabled**
-(after the 2026-12-09 contact_url fix — was 258/77; see the
-missing-engines section).
+(see the missing-engines section).
 
 All findings below are **live-verified** on 2026-12-09 unless marked otherwise.
 
@@ -49,7 +48,7 @@ quality signal (see operational notes).
 
 ## What stays empty on this instance
 
-- ~~`infoboxes`~~ **fixed 2026-12-09** (see missing-engines section below):
+- `infoboxes` **available** (see missing-engines section below):
   entity queries now return infoboxes with content, source urls, and
   structured attributes, fed by the `wikidata` and `wikipedia` engines.
 - `answers` / `corrections` / `suggestions`: keys exist but stayed empty in
@@ -76,7 +75,7 @@ general ~20-30 · news 59 · images 264 · it 62 · general+images 303 ·
 news+it 148. The API returns a full page per request; any `limit` must be a
 client-side slice. No server-side count/offset beyond `pageno`.
 
-## Operational findings (2026-12-09)
+## Operational findings
 
 - **duckduckgo is CAPTCHA-blocked from this host right now** (also
   `duckduckgo news` suspended, `google news` CAPTCHA intermittently). The
@@ -103,7 +102,7 @@ client-side slice. No server-side count/offset beyond `pageno`.
 ## Missing engines investigation: wikipedia / wikidata / openstreetmap
 
 `/config` has no `wikipedia` / `wikidata` engine at all (not even disabled).
-Investigated 2026-12-09; findings:
+Findings:
 
 - The instance's settings (`/home/davide/searxng/searxng/settings.yml`, 10
   lines) is `use_default_settings: true` with **no engine overrides** — the
@@ -121,7 +120,7 @@ Investigated 2026-12-09; findings:
   wikipedia/wikidata summaries in `general`, no `map` category results from
   OSM (photon still provides map search).
 
-**RESOLVED 2026-12-09.** Container logs gave the exact cause:
+**Resolved.** Container logs gave the exact cause:
 
 ```
 ERROR:searx.engines.wikipedia: wikipedia engine requires general.contact_url (SEARXNG_CONTACT_URL)
@@ -145,7 +144,7 @@ then `sudo docker compose restart searxng`. Verified after restart:
 infoboxes populate for entity queries. (`ahmia` and `torch` also log
 "can't register engine" — unrelated, both minor, not investigated.)
 
-## Tool design (agreed 2026-12-09, input to Phase 2 implementation)
+## Tool design
 
 **Principle: split tools by operation (endpoint/semantics), never by
 parameter value.** Categories/engines/time_range are enum params inside one

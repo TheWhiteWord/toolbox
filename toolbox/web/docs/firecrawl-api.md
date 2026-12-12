@@ -1,4 +1,4 @@
-# Firecrawl Local API surface research (Phase 3)
+# Firecrawl Local API surface
 
 Instance: `http://localhost:3002` — systemd user service `firecrawl-local`
 (`FIRECRAWL_CLOUD=off`, `FIRECRAWL_CHROME_PATH` → the flatpak Chrome
@@ -6,7 +6,7 @@ binary; see "Chrome wiring" below).
 
 **It is not the Node self-hosted Firecrawl.** It is `firecrawl-local`
 v0.1.1 (Rust, crates.io, `~/.cargo/bin/firecrawl-local serve`) serving the
-**Firecrawl v2 API** on loopback. Verified live 2026-12-09; option structs
+**Firecrawl v2 API** on loopback. Verified live; option structs
 read from the crate source in the cargo registry (authoritative for this
 exact version).
 
@@ -38,7 +38,7 @@ must name the machine; body must be `application/json`.
 | `timeout` | yes | ms; exhausted → `408 SCRAPE_TIMEOUT` |
 | `headers` | yes | custom headers accepted |
 | `waitFor` | yes | ms after load; real with the local browser (JS pages) |
-| `screenshot` | **available** (2026-12-09, after Chrome wiring) | base64 data-URI PNG in `data.screenshot` (~110 KB on a simple page); `screenshot@fullPage` accepted but identical to viewport — no full-page distinction |
+| `screenshot` | **available** (see Chrome wiring) | base64 data-URI PNG in `data.screenshot` (~110 KB on a simple page); `screenshot@fullPage` accepted but identical to viewport — no full-page distinction |
 | `pdf`, `parsePDF` | not supported locally | PDF inputs produce `numPages` metadata; no pdf format |
 | `actions`, `mobile`, `proxy`, `maxAge`/cache, `extract`/`json` | not supported | unknown fields are accepted and ignored |
 
@@ -49,7 +49,7 @@ final `url`, `statusCode`, `contentType`, `engine`, `title`, `numPages`,
 for plain HTTP and `local-browser` when Chrome rendered the page (JS
 pages auto-render in the default `FIRECRAWL_LOCAL_BROWSER=auto` mode).
 
-## Chrome wiring (2026-12-09)
+## Chrome wiring
 
 The machine's Chrome is the **flatpak** `com.google.Chrome` (user install)
 — the binary is not in any path firecrawl-local probes, so the engine
@@ -95,7 +95,7 @@ total, completed, expiresInSeconds, errors, data}`. Poll loop verified:
 - Cloud-only routes → `501 CLOUD_ONLY`
 - Every error body: `{"success": false, "code": ..., "error": ...}`
 
-## Tool-design implications (input to Phase 4)
+## Tool-design implications
 
 1. Split by operation (same principle as the searxng side):
    **scrape** (one page, formats/onlyMainContent/tags), **map** (fast URL
@@ -116,7 +116,7 @@ total, completed, expiresInSeconds, errors, data}`. Poll loop verified:
    `crawl` is the expensive one — the skill layer should enforce
    map-before-crawl.
 
-## Read views (2026-12-12, plugin-side)
+## Read views (plugin-side)
 
 The `focus` / `toc` / `section` / `must_contain` / `max_chars` / `offset`
 views are **not** a Firecrawl capability: `firecrawl-local` has no such
