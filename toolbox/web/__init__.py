@@ -7,9 +7,12 @@ Two backends, both always available on this machine:
   focus/toc/section/must_contain views, screenshot saved to file, sitemap
   URL discovery, bounded site crawl, batch scrape.
 
-Logic is Hermes-free in ``searxng.py`` / ``firecrawl.py`` / ``views.py``;
-this package is the plugin skin: schemas + config + thin handlers. No API
-key; the backends must be running.
+No backend behind ``web_save``: it writes what the agent composed to a
+file, verbatim, at a path it names or the configured directory.
+
+Logic is Hermes-free in ``searxng.py`` / ``firecrawl.py`` / ``views.py`` /
+``save.py``; this package is the plugin skin: schemas + config + thin
+handlers. No API key; the backends must be running.
 
 Settings live in the manifest's ``config_schema`` and are read through
 ``ctx.get_config`` — bound into ``tool.py`` here, so the logic modules never
@@ -29,6 +32,7 @@ def register(ctx) -> None:
         SCHEMA_CRAWL,
         SCHEMA_ENTITY,
         SCHEMA_MAP,
+        SCHEMA_SAVE,
         SCHEMA_SCRAPE,
         SCHEMA_SEARCH,
         SCHEMA_SUGGEST,
@@ -38,6 +42,7 @@ def register(ctx) -> None:
         handle_crawl,
         handle_entity,
         handle_map,
+        handle_save,
         handle_scrape,
         handle_search,
         handle_suggest,
@@ -54,6 +59,7 @@ def register(ctx) -> None:
         ("firecrawl_map", SCHEMA_MAP, handle_map, "🗺️"),
         ("firecrawl_crawl", SCHEMA_CRAWL, handle_crawl, "🕷️"),
         ("firecrawl_batch_scrape", SCHEMA_BATCH, handle_batch, "📚"),
+        ("web_save", SCHEMA_SAVE, handle_save, "💾"),
     ):
         ctx.register_tool(
             name=name,

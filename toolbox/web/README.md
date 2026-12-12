@@ -1,8 +1,9 @@
 # toolbox-web
 
-Eight agent tools over two local HTTP backends: **SearXNG** for search and
-**Firecrawl Local** for page extraction. No API key, no MCP server, no bundled
-engine — both backends must already be running.
+Nine agent tools over two local HTTP backends: **SearXNG** for search,
+**Firecrawl Local** for page extraction, plus a file writer for what the agent
+produces. No API key, no MCP server, no bundled engine — both backends must
+already be running.
 
 | Backend | Default | Serves |
 |---|---|---|
@@ -14,17 +15,18 @@ engine — both backends must already be running.
 | File | Contents |
 |---|---|
 | `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
-| `__init__.py` | `register(ctx)`: binds the config resolver, registers the 8 tools, registers the bundled skill |
-| `tool.py` | the 8 JSON schemas, their thin handlers, config resolution, deadline clamp, view application |
+| `__init__.py` | `register(ctx)`: binds the config resolver, registers the 9 tools, registers the bundled skill |
+| `tool.py` | the 9 JSON schemas, their thin handlers, config resolution, deadline clamp, view application |
 | `searxng.py` | SearXNG HTTP: search, entity, suggest, catalog; `/config` cache + client-side validation |
 | `firecrawl.py` | Firecrawl v2 HTTP: scrape, map, crawl, batch scrape; job polling, screenshot to file |
 | `views.py` | the markdown view model: parse, toc, section, focus, must_contain, truncate, apply |
+| `save.py` | verbatim file writes: path resolution, derived names, overwrite guard, size cap |
 | `skills/web-research/` | the research skill: `SKILL.md` + routing references |
 | `docs/` | the two backend API surfaces the code depends on |
 
-Logic modules (`searxng.py`, `firecrawl.py`, `views.py`) import no Hermes code
-and no third-party package — plain `urllib`, `re`, `json`. They are importable
-and testable without Hermes.
+Logic modules (`searxng.py`, `firecrawl.py`, `views.py`, `save.py`) import no
+Hermes code and no third-party package — plain `urllib`, `re`, `json`,
+`pathlib`. They are importable and testable without Hermes.
 
 ## Data flow
 
@@ -33,6 +35,7 @@ agent → registry.dispatch
       → tool.handle_*          args → _config() → logic module
       → searxng.* / firecrawl.*  HTTP to the backend, response pruned to a dict
       → views.apply (scrape/batch/crawl only)   markdown → the requested view
+      → save.write (web_save)  composed content → verbatim UTF-8 file
       → json.dumps(...)        always a JSON string, never a dict
 ```
 
@@ -53,10 +56,17 @@ at `plugins.entries.toolbox-web.settings.*`):
 |---|---|---|
 | `searxng_url` | `http://127.0.0.1:8888` | SearXNG base, JSON format required |
 | `firecrawl_url` | `http://localhost:3002` | Firecrawl Local base |
-| `screenshot_dir` | `""` | empty → `~/Pictures/toolbox-web`, resolved per call |
+| `screenshot_dir` | `~/Pictures/toolbox-web` | where screenshot PNGs land |
+| `save_dir` | `~/Documents/toolbox-web` | where `web_save` puts a file when no path is given, or the path is a directory |
 | `job_deadline_s` | `240` | crawl/batch poll budget, clamped to 360 |
 | `max_chars` | `12000` | per-read cap |
 | `batch_max_chars` | `48000` | total for one crawl/batch payload, shared across pages |
+
+Both path keys declare the `~/...` form, so the settings form shows the real
+location and `~` expands per call — no absolute home path is baked in, and the
+path follows whichever user runs the process. The schema default is
+display-only (`get_config` returns the caller's default, never the schema's),
+so an unset key falls through to the same path derived in `_config()`.
 
 `job_deadline_s` cannot exceed 360: the executor runs plugin tools as
 sequential barriers under a 420 s deadline and exposes no way to raise it. A
@@ -84,6 +94,7 @@ Tests live at the repo root, not in the plugin:
 python3 tests/test_searxng.py     # validation, pruning, entity, suggest, catalog
 python3 tests/test_firecrawl.py   # scrape/map/crawl/batch, screenshots, jobs, handlers
 python3 tests/test_views.py       # the view model, end to end
+python3 tests/test_save.py        # path resolution, verbatim writes, the guards
 ```
 
 No network and no Hermes: HTTP is a stubbed `_request`, the clock is patched,
@@ -118,3 +129,15 @@ the working tree.
   away from the caller.
 - **Screenshots are files**, not inline image data — a base64 page in the
   context window is the problem, not the solution.
+- **`web_save` writes verbatim and refuses instead of truncating.** The file
+  is the caller's own bytes: no view, no header, no envelope, so composed
+  markdown arrives as composed and a saved JSON document still parses. Past
+  the 48k cap it returns an error — a silently shortened research file is
+  worse than a failed call.
+- **Any absolute path is allowed.** A research task may target a project
+  folder, so `web_save` is not fenced to `save_dir`; the guard against
+  accidents is the overwrite rule, not a sandbox. Empty `save_dir` means the
+  default directory, never "save nowhere".
+- **Saving is a separate call, never a side effect of reading.** A scrape
+  stays a read, so the screenshot is still the only implicit write in the
+  category, and the agent decides what deserves to outlive the session.

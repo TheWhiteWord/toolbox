@@ -22,7 +22,8 @@ Rules of thumb:
 - `focus`, `toc` and `must_contain` are mutually exclusive; a bad combination
   comes back as an `error` payload, not a crash.
 - `max_chars` (default 12000) caps any read. The default read is already
-  capped and hands you `next_offset` — a 60 KB page no longer arrives whole.
+  capped and hands you `next_offset` — a 60 KB page arrives in bounded
+  slices.
 - Views read **markdown**. Asking for `formats: ["html"]` together with a
   view is refused with an `error`; drop the view or ask for markdown.
 - `no_match` from `must_contain` means the page does not contain it; `partial`
@@ -90,3 +91,26 @@ genuinely needed.
 Screenshots land as files named `<site-slug>-<timestamp>.png`. The tool
 returns the path only. Reference it in the answer; do not paste image
 data into context.
+
+## Persisting: `web_save`
+
+A read persists nothing unless you asked for a screenshot. To keep content,
+pass it to `web_save`: the tool never fetches, so what it writes is text you
+already hold — a scraped page's markdown, a batch of results, your own notes.
+Saving a page you read re-sends that text, so save the view you needed rather
+than the whole page.
+
+- `content` is written verbatim — markdown, plain text, JSON, HTML, whatever
+  you composed. No header, no wrapper, no view applied on the way in, so a
+  saved JSON document still parses.
+- `path` is a full filename or a directory. A directory (or no `path` at all)
+  gets `research-<timestamp>.<ext>` derived inside it, with `format` choosing
+  the extension (`md` default, `txt`, `json`, `html`). `format` is ignored when
+  `path` names a file: the name you gave wins. Any absolute path is accepted —
+  target the project folder when there is one.
+- No `path` lands the file in the configured save directory.
+- An existing file is refused unless `overwrite: true`.
+- Past ~48k characters it returns an error instead of truncating: split the
+  work across files.
+- The payload carries `path`, `bytes`, `chars` — the contents are not echoed
+  back. Name the path in the answer.

@@ -7,7 +7,8 @@ applications — the env-var fallbacks and defaults below apply.
 
     searxng_url     SearXNG instance           (env SEARXNG_URL)
     firecrawl_url   firecrawl-local            (env FIRECRAWL_API_URL)
-    screenshot_dir  PNG landing directory      ("" -> ~/Pictures/toolbox-web)
+    screenshot_dir  PNG landing directory      (~/Pictures/toolbox-web)
+    save_dir        saved files land here      (~/Documents/toolbox-web)
     job_deadline_s  crawl/batch poll budget    (clamped to <= 360)
     max_chars       default read cap
 """
@@ -17,7 +18,7 @@ import json
 import os
 from pathlib import Path
 
-from . import firecrawl, searxng, views
+from . import firecrawl, save, searxng, views
 
 DEFAULT_SEARXNG_URL = os.environ.get("SEARXNG_URL", searxng.DEFAULT_BASE)
 DEFAULT_FIRECRAWL_URL = os.environ.get("FIRECRAWL_API_URL", firecrawl.DEFAULT_BASE)
@@ -34,6 +35,11 @@ MAX_JOB_DEADLINE_S = 360
 def default_screenshot_dir() -> str:
     """Where screenshots land when ``screenshot_dir`` is not configured."""
     return str(Path.home() / "Pictures" / "toolbox-web")
+
+
+def default_save_dir() -> str:
+    """Where saved research lands when ``save_dir`` is not configured."""
+    return str(Path.home() / "Documents" / "toolbox-web")
 
 
 _CONFIG_GETTER = None
@@ -187,12 +193,18 @@ def _config() -> dict:
             return default
         return default if value is None else value
 
+    # Both keys declare the "~" form in the manifest, but get_config returns
+    # "" for a key that was never set — a schema default is display-only — so
+    # empty resolves to the same path here.
     screenshot = str(get("screenshot_dir", "") or "").strip()
+    saved = str(get("save_dir", "") or "").strip()
     return {
         "searxng_url": str(get("searxng_url", DEFAULT_SEARXNG_URL)).rstrip("/"),
         "firecrawl_url": str(get("firecrawl_url", DEFAULT_FIRECRAWL_URL)).rstrip("/"),
         "screenshot_dir": (str(Path(screenshot).expanduser()) if screenshot
                            else default_screenshot_dir()),
+        "save_dir": (str(Path(saved).expanduser()) if saved
+                     else default_save_dir()),
         "job_deadline_s": _positive_int(get, "job_deadline_s",
                                         DEFAULT_JOB_DEADLINE_S),
         "max_chars": _positive_int(get, "max_chars", DEFAULT_MAX_CHARS),
@@ -564,6 +576,61 @@ def handle_batch(args: dict, **kwargs) -> str:  # noqa: ARG001
             result["deadline_clamped"] = True
         return json.dumps(_with_view_pages(result, args, cfg), ensure_ascii=False)
     except firecrawl.FirecrawlError as exc:
+        return json.dumps({"error": str(exc)})
+    except Exception as exc:  # noqa: BLE001
+        return json.dumps({"error": str(exc)})
+
+
+# --- saving -------------------------------------------------------------------
+
+SCHEMA_SAVE = {
+    "name": "web_save",
+    "description": (
+        "Write gathered material to a file: research notes, a synthesis, "
+        "scraped pages, search results. The content is written verbatim, in "
+        "whatever shape you compose — markdown, plain text, JSON, HTML. "
+        "Pass a full filename to write there, a directory to have the name "
+        "derived inside it, or omit the path to land in the default "
+        "directory. It refuses to replace an existing file unless overwrite "
+        "is true. The contents are not echoed back — tell the user where "
+        "the file was written."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "content": {
+                "type": "string",
+                "description": "The file's exact contents, in any format.",
+            },
+            "path": {
+                "type": "string",
+                "description": "A full filename, or a directory to derive the name in. Omit for the default directory.",
+            },
+            "format": {
+                "type": "string",
+                "enum": list(save.EXTENSIONS),
+                "description": "Extension for a derived filename; ignored when path names a file. Omit for md.",
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": "Replace an existing file instead of failing.",
+            },
+        },
+        "required": ["content"],
+    },
+}
+
+
+def handle_save(args: dict, **kwargs) -> str:  # noqa: ARG001
+    try:
+        cfg = _config()
+        return json.dumps(save.write(
+            args.get("path"), args.get("content") or "",
+            default_dir=cfg["save_dir"],
+            extension=args.get("format") or save.DEFAULT_EXTENSION,
+            overwrite=bool(args.get("overwrite")),
+        ), ensure_ascii=False)
+    except save.SaveError as exc:
         return json.dumps({"error": str(exc)})
     except Exception as exc:  # noqa: BLE001
         return json.dumps({"error": str(exc)})

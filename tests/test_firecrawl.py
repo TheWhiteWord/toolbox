@@ -352,6 +352,12 @@ def test_config_resolves_without_hermes():
         assert cfg["max_chars"] == tool.DEFAULT_MAX_CHARS  # coerced, not crashed
         # Derived from Path.home() at call time, never a hardcoded literal.
         assert cfg["screenshot_dir"] == str(Path.home() / "Pictures" / "toolbox-web")
+
+        # The manifest default is the "~" form; it expands per call too.
+        tool.bind_config(lambda key, default: {"screenshot_dir":
+                                               "~/Pictures/toolbox-web"}.get(key, default))
+        assert tool._config()["screenshot_dir"] == str(
+            Path.home() / "Pictures" / "toolbox-web")
     finally:
         tool.bind_config(saved)
 

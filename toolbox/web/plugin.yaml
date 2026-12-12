@@ -1,7 +1,7 @@
 manifest_version: 2
 name: toolbox-web
-version: 0.4.2
-description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page reads with focus/toc/section views, screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape). Backends must be running; no API key."
+version: 0.5.0
+description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page reads with focus/toc/section views, screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape), plus a verbatim file writer for research output at a caller-chosen path. Backends must be running; no API key."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
 tags:
@@ -20,6 +20,7 @@ provides_tools:
   - firecrawl_map
   - firecrawl_crawl
   - firecrawl_batch_scrape
+  - web_save
 config_schema:
   searxng_url:
     type: str
@@ -31,8 +32,12 @@ config_schema:
     description: "Firecrawl Local (v2 API) base URL; env fallback FIRECRAWL_API_URL."
   screenshot_dir:
     type: str
-    default: ""
-    description: "Where screenshots are written. Empty = ~/Pictures/toolbox-web."
+    default: "~/Pictures/toolbox-web"
+    description: "Where screenshots are written. ~ expands per call, so the path follows the running user."
+  save_dir:
+    type: str
+    default: "~/Documents/toolbox-web"
+    description: "Where web_save puts a file when no path is given or the path is a directory. ~ expands per call."
   job_deadline_s:
     type: int
     default: 240

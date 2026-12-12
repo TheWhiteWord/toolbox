@@ -1,26 +1,27 @@
 ---
 name: web-research
-description: Web research task — finding sources, reading pages, gathering material, or producing a cited analytical report with toolbox-web tools.
+description: Web research task — finding sources, reading pages, gathering material, saving notes or a report to a file, or producing a cited analytical report with toolbox-web tools.
 metadata:
   hermes:
     tags:
-      - keyword search 
-      - entity facts, 
-      - query suggestions 
-      - page extraction 
-      - site mapping 
-      - crawling 
+      - keyword search
+      - entity facts
+      - query suggestions
+      - page extraction
+      - site mapping
+      - crawling
+      - saving research to a file
       - deep-research workflow
-    related_skills: [obsidian-vault, arvix, youtube-content, xurl ]
+    related_skills: [obsidian-vault, arxiv, youtube-content, xurl]
     category: research
 ---
 
 # Web research
 
-Two backends, eight tools. Search side: `searxng_*`. Extraction side:
-`firecrawl_*`. Prefer these over the built-in `web_search` / `web_extract`:
-same backends, but scoped, validated, and carrying quality signals the
-built-ins drop.
+Two backends, nine tools. Search side: `searxng_*`. Extraction side:
+`firecrawl_*`. Output side: `web_save`. Prefer these over the built-in
+`web_search` / `web_extract`: same backends, but scoped, validated, and
+carrying quality signals the built-ins drop.
 
 ## Routing — what do you need?
 
@@ -38,11 +39,14 @@ built-ins drop.
 | Several known URLs at once | `firecrawl_batch_scrape` |
 | A site's URLs (cheap, no content) | `firecrawl_map` |
 | Bulk content from a site or section | `firecrawl_crawl` |
+| To keep the result — notes, a report, extracted pages | `web_save` |
 | A rigorous, cited, multi-source report | [references/deep-research.md](references/deep-research.md) |
 
-Detail for each side lives in
-[references/searxng-search.md](references/searxng-search.md) and
-[references/firecrawl-extract.md](references/firecrawl-extract.md).
+Detail lives in `references/`:
+[searxng-search.md](references/searxng-search.md) — categories, query craft;
+[firecrawl-extract.md](references/firecrawl-extract.md) — views, sites, jobs,
+saving; [deep-research.md](references/deep-research.md) — report-scale
+workflow.
 
 ## Escalation: cheap before expensive
 
@@ -71,3 +75,8 @@ scrape answers. Never read 60 KB when `focus` returns the 2 KB that answer.
 - Do not re-fetch URLs already scraped in this task.
 - No secrets in queries — search terms reach external engines.
 - `screenshot` returns a saved PNG path — deliver it as `MEDIA:<path>`.
+- `web_save` writes what you pass, verbatim — the shape of the file is
+  yours. It never fetches: to keep a page you scraped, pass that markdown as
+  `content`, trimmed to the view you needed. Name the written path in your
+  answer; the contents are not echoed back. An existing file is refused
+  unless you pass `overwrite`.

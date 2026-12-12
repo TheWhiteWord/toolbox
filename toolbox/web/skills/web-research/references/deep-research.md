@@ -70,6 +70,10 @@ What remains uncertain or unverified.
 Every URL used, one line each on what it contributed.
 ```
 
+Deliver that report in the answer. When the user wants it kept, pass the same
+markdown to `web_save` — a path you name, or the configured save directory by
+omitting `path`.
+
 ## Quality bar
 
 - Cite a source for every factual claim.
