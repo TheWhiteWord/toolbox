@@ -31,6 +31,10 @@ built-ins drop.
 | To know what scopes exist, or why results are thin | `searxng_catalog` |
 | A better query | `searxng_suggest` |
 | Content of one known URL | `firecrawl_scrape` |
+| The passages that answer a question | `firecrawl_scrape` with `focus` |
+| To know what a page contains before reading it | `firecrawl_scrape` with `toc` |
+| One section of a page | `firecrawl_scrape` with `section` |
+| Whether a page mentions something | `firecrawl_scrape` with `must_contain` |
 | Several known URLs at once | `firecrawl_batch_scrape` |
 | A site's URLs (cheap, no content) | `firecrawl_map` |
 | Bulk content from a site or section | `firecrawl_crawl` |
@@ -43,12 +47,13 @@ Detail for each side lives in
 ## Escalation: cheap before expensive
 
 ```
-search → entity → scrape → batch → map → crawl
+suggest → search → entity → toc → section/focus → scrape → batch → map → crawl
 ```
 
-Always take the cheapest step that can answer the question. Never crawl a
-site when map + a few targeted scrapes suffice. Never batch what one
-scrape answers.
+Always take the cheapest step that can answer the question. Outline before
+body: `toc` then `section` is one extra call that usually saves two. Never
+crawl a site when map + a few targeted scrapes suffice. Never batch what one
+scrape answers. Never read 60 KB when `focus` returns the 2 KB that answer.
 
 ## Quality gates
 

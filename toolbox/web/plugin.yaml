@@ -1,7 +1,15 @@
+manifest_version: 2
 name: toolbox-web
-version: 0.3.0
-description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page scrape with screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape). Backends must be running; no API key."
+version: 0.4.0
+description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page reads with focus/toc/section views, screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape). Backends must be running; no API key."
 author: TWW
+homepage: "https://github.com/TheWhiteWord/toolbox"
+tags:
+  - web
+  - search
+  - extraction
+  - crawl
+  - research
 kind: backend
 provides_tools:
   - searxng_search
@@ -12,3 +20,24 @@ provides_tools:
   - firecrawl_map
   - firecrawl_crawl
   - firecrawl_batch_scrape
+config_schema:
+  searxng_url:
+    type: str
+    default: "http://127.0.0.1:8888"
+    description: "SearXNG instance serving JSON; env fallback SEARXNG_URL."
+  firecrawl_url:
+    type: str
+    default: "http://localhost:3002"
+    description: "Firecrawl Local (v2 API) base URL; env fallback FIRECRAWL_API_URL."
+  screenshot_dir:
+    type: str
+    default: ""
+    description: "Where screenshots are written. Empty = ~/Pictures/toolbox-web."
+  job_deadline_s:
+    type: int
+    default: 240
+    description: "How long a crawl or batch poll may run inside one call. Clamped to 360: the executor abandons a plugin tool at 420 s and gives no way to raise it."
+  max_chars:
+    type: int
+    default: 12000
+    description: "Default cap on characters returned per page read."

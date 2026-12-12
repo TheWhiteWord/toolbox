@@ -1,4 +1,31 @@
-# Firecrawl extraction — formats, sites, jobs
+# Firecrawl extraction — views, sites, jobs
+
+## Read the answer, not the page
+
+A documentation page is 60 KB of markdown; the part that answers you is 2 KB.
+`firecrawl_scrape` takes a **view** so you can ask for the part:
+
+| You want | Pass | You get |
+|---|---|---|
+| Does this page mention X? | `must_contain` (≤8 phrases or `/regex/flags`) | verdict + counts + excerpts per needle |
+| Where is the answer? | `focus` (a question or phrase) | passages, best first, with their section |
+| What is in this document? | `toc` | heading outline with `sN` ids and sizes |
+| Read that part | `section` (`s3` or a heading title) | one section and its subsections |
+| Keep going | `offset` = the `next_offset` from a previous read | continuation of the same view |
+
+Rules of thumb:
+
+- **Outline before body** on anything long: `toc`, then one `section`. It is
+  one extra call and usually saves two.
+- `section` **narrows** `focus` and `must_contain` — combine them to ask a
+  question inside one section.
+- `focus`, `toc` and `must_contain` are mutually exclusive; a bad combination
+  comes back as an `error` payload, not a crash.
+- `max_chars` (default 12000) caps any read. The default read is already
+  capped and hands you `next_offset` — a 60 KB page no longer arrives whole.
+- `no_match` from `must_contain` means the page does not contain it; `partial`
+  means it is on the page but outside the section you narrowed to. Never
+  report `partial` as absent.
 
 ## Single page: `firecrawl_scrape`
 
@@ -17,13 +44,15 @@
   to the part that matters.
 
 Every page returns `status_code`. The fetch succeeds on 404 pages too —
-check `status_code` before treating a body as content.
+check `status_code` before treating a body as content. A 404 body is short
+and often contains the words you searched for, so `must_contain` alone is
+not proof the page exists.
 
 ## Several pages: `firecrawl_batch_scrape`
 
 Pass known URLs; they fetch in parallel. Use it instead of one scrape per
-URL — fewer round trips, one payload. Skip pages already fetched this
-task.
+URL — fewer round trips, one payload. `max_chars` applies per page. Skip
+pages already fetched this task.
 
 ## Site discovery: `firecrawl_map` before any crawl
 
@@ -38,12 +67,16 @@ genuinely needed.
   every page.
 - `include_paths` / `exclude_paths` are regexes on the URL path — use
   them to stay inside one section (`^/docs/`).
-- The call waits for the walk to finish. If it outlasts the wait, the
-  payload carries partial pages plus a `job_id` — re-call
-  `firecrawl_crawl` with that `job_id` to collect the rest (the job
-  lives server-side for about an hour).
+- The call waits for the walk to finish, inside the configured poll budget
+  (`job_deadline_s`, default 240 s and clamped to 360 s — the harness
+  abandons a tool call at 420 s and gives the plugin no way to raise it).
+  If it outlasts the wait, the payload carries
+  partial pages plus a `job_id` — re-call `firecrawl_crawl` with that
+  `job_id` to collect the rest (the job lives server-side for about an
+  hour).
 - Output is a `pages` list, each with `url`, `title`, `status_code`, and
-  content — triage by `status_code` and title before reading bodies.
+  markdown capped by `max_chars` — triage by `status_code` and title
+  before reading bodies.
 
 ## Screenshot payloads
 

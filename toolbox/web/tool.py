@@ -1,11 +1,15 @@
 """SearXNG + Firecrawl Local agent tools: schemas + handlers.
 
-Config (Hermes ``config.yaml``):
+Settings come from the plugin's ``config_schema`` through ``ctx.get_config``;
+the resolver is bound at registration (:func:`bind_config`), so ``register()``
+stays the only place that touches Hermes. Unbound — unit tests, other
+applications — the env-var fallbacks and defaults below apply.
 
-    toolbox_web:
-      searxng_url: http://127.0.0.1:8888    # SearXNG instance (default)
-      firecrawl_url: http://localhost:3002  # firecrawl-local (default)
-      screenshot_dir: /home/davide/Pictures/firecrawl  # PNG landing dir
+    searxng_url     SearXNG instance           (env SEARXNG_URL)
+    firecrawl_url   firecrawl-local            (env FIRECRAWL_API_URL)
+    screenshot_dir  PNG landing directory      ("" -> ~/Pictures/toolbox-web)
+    job_deadline_s  crawl/batch poll budget    (clamped to <= 360)
+    max_chars       default read cap
 """
 from __future__ import annotations
 
@@ -13,12 +17,32 @@ import json
 import os
 from pathlib import Path
 
-from . import firecrawl, searxng
+from . import firecrawl, searxng, views
 
-CONFIG_KEY = "toolbox_web"
 DEFAULT_SEARXNG_URL = os.environ.get("SEARXNG_URL", searxng.DEFAULT_BASE)
 DEFAULT_FIRECRAWL_URL = os.environ.get("FIRECRAWL_API_URL", firecrawl.DEFAULT_BASE)
-DEFAULT_SCREENSHOT_DIR = "/home/davide/Pictures/firecrawl"
+DEFAULT_JOB_DEADLINE_S = 240
+DEFAULT_MAX_CHARS = views.DEFAULT_MAX_CHARS
+
+# The executor runs plugin tools as sequential barriers under a 420 s
+# deadline and gives no way to raise it, so a longer poll budget is a lie:
+# the call would be abandoned before the handler could return its job_id.
+MAX_JOB_DEADLINE_S = 360
+
+
+def default_screenshot_dir() -> str:
+    """Where screenshots land when ``screenshot_dir`` is not configured."""
+    return str(Path.home() / "Pictures" / "toolbox-web")
+
+
+_CONFIG_GETTER = None
+
+
+def bind_config(getter) -> None:
+    """Bind a ``(key, default) -> value`` resolver at registration time."""
+    global _CONFIG_GETTER
+    _CONFIG_GETTER = getter
+
 
 SCHEMA_SEARCH = {
     "name": "searxng_search",
@@ -139,23 +163,48 @@ def check_fn() -> bool:
     return True
 
 
-def _config() -> dict:
-    """Read the ``toolbox_web:`` block from Hermes config.yaml; defaults
-    when missing/broken (handler surfaces real errors at call time)."""
-    base = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+def _positive_int(get, key: str, default: int) -> int:
+    """Config values arrive as whatever the YAML held: coerce, never trust."""
     try:
-        import yaml
+        value = int(get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
 
-        data = yaml.safe_load(
-            (base / "config.yaml").read_text(encoding="utf-8")) or {}
-        block = data.get(CONFIG_KEY) or {}
-    except Exception:  # noqa: BLE001 - unreadable config -> defaults
-        block = {}
+
+def _config() -> dict:
+    """Resolved settings for one call. Never raises: a broken or absent
+    config falls through to the env/constant defaults, and the handler
+    surfaces real backend errors at call time."""
+    def get(key, default):
+        getter = _CONFIG_GETTER
+        if getter is None:
+            return default
+        try:
+            value = getter(key, default)
+        except Exception:  # noqa: BLE001 - config must not raise at call time
+            return default
+        return default if value is None else value
+
+    screenshot = str(get("screenshot_dir", "") or "").strip()
     return {
-        "searxng_url": str(block.get("searxng_url") or DEFAULT_SEARXNG_URL).rstrip("/"),
-        "firecrawl_url": str(block.get("firecrawl_url") or DEFAULT_FIRECRAWL_URL).rstrip("/"),
-        "screenshot_dir": str(block.get("screenshot_dir") or DEFAULT_SCREENSHOT_DIR),
+        "searxng_url": str(get("searxng_url", DEFAULT_SEARXNG_URL)).rstrip("/"),
+        "firecrawl_url": str(get("firecrawl_url", DEFAULT_FIRECRAWL_URL)).rstrip("/"),
+        "screenshot_dir": (str(Path(screenshot).expanduser()) if screenshot
+                           else default_screenshot_dir()),
+        "job_deadline_s": _positive_int(get, "job_deadline_s",
+                                        DEFAULT_JOB_DEADLINE_S),
+        "max_chars": _positive_int(get, "max_chars", DEFAULT_MAX_CHARS),
     }
+
+
+def _deadline(cfg: dict) -> tuple[float, bool]:
+    """The poll budget, clamped under the executor's ceiling."""
+    value = float(cfg.get("job_deadline_s") or DEFAULT_JOB_DEADLINE_S)
+    if value > MAX_JOB_DEADLINE_S:
+        return float(MAX_JOB_DEADLINE_S), True
+    return value, False
+
 
 
 def handle_search(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes session kwargs
@@ -221,17 +270,46 @@ _CONTENT_FORMATS_ENUM = list(firecrawl._CRAWL_FORMATS)
 SCHEMA_SCRAPE = {
     "name": "firecrawl_scrape",
     "description": (
-        "Clean content of one web page: markdown by default, or HTML, raw "
-        "HTML, the page's links, or a screenshot (saved as an image file; "
-        "deliver it as MEDIA:<path>). JavaScript pages are rendered. For "
-        "several pages at once use firecrawl_batch_scrape; to discover a "
-        "site's URLs use firecrawl_map; to walk a whole site use "
-        "firecrawl_crawl."
+        "Read one web page. By default the clean markdown of its main "
+        "content, capped and resumable. Ask for the part that matters "
+        "instead of the whole page: 'focus' returns the passages that "
+        "answer a question, 'toc' the outline, 'section' one heading, "
+        "'must_contain' whether it mentions given phrases. Also returns "
+        "HTML, raw HTML, the page's links, or a screenshot (saved as an "
+        "image file; deliver it as MEDIA:<path>). JavaScript pages are "
+        "rendered. For several pages at once use firecrawl_batch_scrape; "
+        "to discover a site's URLs use firecrawl_map; to walk a whole site "
+        "use firecrawl_crawl."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "url": {"type": "string", "description": "The page to fetch."},
+            "focus": {
+                "type": "string",
+                "description": "A question or phrase; returns the passages that answer it, best first.",
+            },
+            "toc": {
+                "type": "boolean",
+                "description": "Return the heading outline with section ids and sizes, no body.",
+            },
+            "section": {
+                "type": "string",
+                "description": "A section id from toc ('s3') or a heading title. Narrows focus and must_contain.",
+            },
+            "must_contain": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Up to 8 phrases or /regex/flags to check for, with counts and excerpts.",
+            },
+            "max_chars": {
+                "type": "integer",
+                "description": "Cap on returned characters; default 12000.",
+            },
+            "offset": {
+                "type": "integer",
+                "description": "Resume at the next_offset of a previous read, same view.",
+            },
             "formats": {
                 "type": "array",
                 "items": {"type": "string", "enum": _FORMATS_ENUM},
@@ -325,6 +403,10 @@ SCHEMA_CRAWL = {
                 "items": {"type": "string", "enum": _CONTENT_FORMATS_ENUM},
                 "description": "Page content forms. Omit for markdown.",
             },
+            "max_chars": {
+                "type": "integer",
+                "description": "Cap on characters returned per page; default 12000.",
+            },
         },
         "required": [],
     },
@@ -369,16 +451,42 @@ SCHEMA_BATCH = {
                 "items": {"type": "string"},
                 "description": "CSS selectors to strip from the content.",
             },
+            "max_chars": {
+                "type": "integer",
+                "description": "Cap on characters returned per page; default 12000.",
+            },
         },
         "required": [],
     },
 }
 
 
+def _with_view(page: dict, args: dict, cfg: dict) -> dict:
+    """Apply the requested read view to one page."""
+    try:
+        return views.apply(page, args,
+                           default_max_chars=cfg.get("max_chars") or DEFAULT_MAX_CHARS)
+    except views.ViewError as exc:
+        return {"error": str(exc)}
+
+
+def _with_view_pages(result: dict, args: dict, cfg: dict) -> dict:
+    """Apply the same read view to every page of a crawl/batch result."""
+    try:
+        pages = views.apply_to_pages(
+            result.get("pages"), args,
+            default_max_chars=cfg.get("max_chars") or DEFAULT_MAX_CHARS)
+    except views.ViewError as exc:
+        return {"error": str(exc)}
+    out = {k: v for k, v in result.items() if k != "pages"}
+    out["pages"] = pages
+    return out
+
+
 def handle_scrape(args: dict, **kwargs) -> str:  # noqa: ARG001
     try:
         cfg = _config()
-        return json.dumps(firecrawl.scrape(
+        page = firecrawl.scrape(
             cfg["firecrawl_url"], args.get("url") or "",
             formats=args.get("formats"),
             only_main_content=bool(args.get("only_main_content", True)),
@@ -386,7 +494,8 @@ def handle_scrape(args: dict, **kwargs) -> str:  # noqa: ARG001
             exclude_tags=args.get("exclude_tags"),
             wait_for=args.get("wait_for"),
             screenshot_dir=cfg["screenshot_dir"],
-        ), ensure_ascii=False)
+        )
+        return json.dumps(_with_view(page, args, cfg), ensure_ascii=False)
     except firecrawl.FirecrawlError as exc:
         return json.dumps({"error": str(exc)})
     except Exception as exc:  # noqa: BLE001 - handler must never raise raw
@@ -411,7 +520,8 @@ def handle_map(args: dict, **kwargs) -> str:  # noqa: ARG001
 def handle_crawl(args: dict, **kwargs) -> str:  # noqa: ARG001
     try:
         cfg = _config()
-        return json.dumps(firecrawl.crawl(
+        deadline, clamped = _deadline(cfg)
+        result = firecrawl.crawl(
             cfg["firecrawl_url"], args.get("url") or None,
             job_id=args.get("job_id"),
             limit=args.get("limit") or 10,
@@ -421,7 +531,11 @@ def handle_crawl(args: dict, **kwargs) -> str:  # noqa: ARG001
             formats=args.get("formats"),
             only_main_content=bool(args.get("only_main_content", True)),
             screenshot_dir=cfg["screenshot_dir"],
-        ), ensure_ascii=False)
+            deadline=deadline,
+        )
+        if clamped:
+            result["deadline_clamped"] = True
+        return json.dumps(_with_view_pages(result, args, cfg), ensure_ascii=False)
     except firecrawl.FirecrawlError as exc:
         return json.dumps({"error": str(exc)})
     except Exception as exc:  # noqa: BLE001
@@ -431,7 +545,8 @@ def handle_crawl(args: dict, **kwargs) -> str:  # noqa: ARG001
 def handle_batch(args: dict, **kwargs) -> str:  # noqa: ARG001
     try:
         cfg = _config()
-        return json.dumps(firecrawl.batch_scrape(
+        deadline, clamped = _deadline(cfg)
+        result = firecrawl.batch_scrape(
             cfg["firecrawl_url"], args.get("urls"),
             job_id=args.get("job_id"),
             formats=args.get("formats"),
@@ -439,7 +554,11 @@ def handle_batch(args: dict, **kwargs) -> str:  # noqa: ARG001
             include_tags=args.get("include_tags"),
             exclude_tags=args.get("exclude_tags"),
             screenshot_dir=cfg["screenshot_dir"],
-        ), ensure_ascii=False)
+            deadline=deadline,
+        )
+        if clamped:
+            result["deadline_clamped"] = True
+        return json.dumps(_with_view_pages(result, args, cfg), ensure_ascii=False)
     except firecrawl.FirecrawlError as exc:
         return json.dumps({"error": str(exc)})
     except Exception as exc:  # noqa: BLE001

@@ -115,3 +115,23 @@ total, completed, expiresInSeconds, errors, data}`. Poll loop verified:
 5. `map` + `search` + `limit` is the cheap "what's on this site" move;
    `crawl` is the expensive one — the skill layer should enforce
    map-before-crawl.
+
+## Read views (2026-12-12, plugin-side)
+
+The `focus` / `toc` / `section` / `must_contain` / `max_chars` / `offset`
+views are **not** a Firecrawl capability: `firecrawl-local` has no such
+parameters, and none of them reach the backend. They are local
+post-processing over the markdown it returns, implemented in
+`toolbox/web/views.py` and applied in `tool.py` to `scrape`, `batch_scrape`
+and `crawl` alike.
+
+Why it matters: a documentation page returns 60 KB+ of markdown, most of it
+navigation and unrelated sections. The views let the agent ask for the
+answer instead of the page — measured on `asyncio-task.html`, a 62 KB read
+becomes a 2.6 KB focus payload, a 3 KB outline, or a 1.5 KB section.
+
+Consequences for anyone swapping the backend: the transport contract stays
+`formats` in, `{url, title, status_code, engine, markdown|html|…}` out.
+Anything that satisfies that gets the views for free, which is why the
+choice of scraper is now an implementation detail rather than an
+architectural commitment.

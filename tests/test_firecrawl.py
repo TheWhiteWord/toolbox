@@ -272,6 +272,90 @@ def test_schemas_wellformed():
     assert tool.SCHEMA_CRAWL["parameters"]["required"] == []  # url or job_id
 
 
+def test_handler_passes_and_clamps_job_deadline():
+    saved = (tool._config, firecrawl.crawl)
+    seen = {}
+
+    def fake_crawl(base, url=None, **kwargs):
+        seen.update(kwargs)
+        return {"status": "scraping", "job_id": "j1", "pages": []}
+
+    try:
+        firecrawl.crawl = fake_crawl
+        tool._config = lambda: {"firecrawl_url": "http://x", "screenshot_dir": "/tmp",
+                                "job_deadline_s": 240, "max_chars": 100}
+        out = json.loads(tool.handle_crawl({"url": "https://x.example"}))
+        assert seen["deadline"] == 240.0
+        assert "deadline_clamped" not in out
+
+        tool._config = lambda: {"firecrawl_url": "http://x", "screenshot_dir": "/tmp",
+                                "job_deadline_s": 9999, "max_chars": 100}
+        out = json.loads(tool.handle_crawl({"url": "https://x.example"}))
+        assert seen["deadline"] == tool.MAX_JOB_DEADLINE_S
+        assert out["deadline_clamped"] is True
+        assert tool.MAX_JOB_DEADLINE_S < 420  # executor ceiling
+    finally:
+        tool._config, firecrawl.crawl = saved
+
+
+def test_handler_scrape_applies_view():
+    saved = tool._config, firecrawl._request
+    page = "# Tasks\n\nIntro.\n\n## Cancel\n\nCall `task.cancel()` to cancel.\n"
+    tool._config = lambda: {"firecrawl_url": "http://x", "screenshot_dir": "/tmp",
+                            "max_chars": 12000}
+    firecrawl._request = lambda b, p, pl, t: {"success": True,
+                                              "data": _doc(markdown=page)}
+    try:
+        out = json.loads(tool.handle_scrape({"url": "https://x.example/a",
+                                             "focus": "cancel"}))
+        assert out["view"] == "focus"
+        assert "task.cancel()" in out["passages"][0]["text"]
+        assert "markdown" not in out
+
+        out = json.loads(tool.handle_scrape({"url": "https://x.example/a",
+                                             "toc": True}))
+        assert out["view"] == "toc" and out["returned"] == 2
+
+        out = json.loads(tool.handle_scrape({"url": "https://x.example/a"}))
+        assert out["markdown"].startswith("# Tasks")
+        assert out["truncated"] is False
+    finally:
+        tool._config, firecrawl._request = saved
+
+
+def test_handler_rejects_conflicting_views_as_error_json():
+    saved = tool._config, firecrawl._request
+    tool._config = lambda: {"firecrawl_url": "http://x", "screenshot_dir": "/tmp",
+                            "max_chars": 12000}
+    firecrawl._request = lambda b, p, pl, t: {"success": True,
+                                              "data": _doc(markdown="# A\n\nb\n")}
+    try:
+        out = json.loads(tool.handle_scrape({"url": "https://x.example/a",
+                                             "focus": "b", "toc": True}))
+        assert "cannot be combined" in out["error"]
+    finally:
+        tool._config, firecrawl._request = saved
+
+
+def test_config_resolves_without_hermes():
+    saved = tool._CONFIG_GETTER
+    try:
+        tool.bind_config(None)
+        cfg = tool._config()
+        assert cfg["searxng_url"].startswith("http://")
+        assert cfg["screenshot_dir"].endswith("toolbox-web")
+        assert cfg["job_deadline_s"] > 0 and cfg["max_chars"] > 0
+
+        tool.bind_config(lambda key, default: {"max_chars": "not a number",
+                                               "screenshot_dir": ""}.get(key, default))
+        cfg = tool._config()
+        assert cfg["max_chars"] == tool.DEFAULT_MAX_CHARS  # coerced, not crashed
+        # Derived from Path.home() at call time, never a hardcoded literal.
+        assert cfg["screenshot_dir"] == str(Path.home() / "Pictures" / "toolbox-web")
+    finally:
+        tool.bind_config(saved)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
