@@ -1,0 +1,257 @@
+# Hermes plugin conventions — toolbox
+
+Rules for every category under `toolbox/`, derived from the installed Hermes
+Agent source (`~/.hermes/hermes-agent` @ `2e0157dd93`, 2026-12-08) rather than
+from its docs, which disagree with the code in several places (see
+[Where Hermes contradicts itself](#where-hermes-contradicts-itself)).
+
+Read this before creating a plugin or changing one. It complements the
+[README Conventions](../README.md#conventions) (tool descriptions, Hermes-free
+logic, stdlib only) and does not repeat them.
+
+Audit date: 2026-12-12. Re-verify after a Hermes upgrade — every rule below is
+a fact about a specific revision, not a stable promise.
+
+---
+
+## 1. Identity
+
+| Rule | Why |
+|---|---|
+| `name:` in `plugin.yaml` is the plugin's **registry key**, its `plugins.enabled` entry, its config namespace and its skill namespace | A flat plugin's key is the manifest `name`, not the directory name (`hermes_cli/plugins_manifest.py:572`) |
+| Install is **always flat**: `~/.hermes/plugins/<manifest name>/` | `_sanitize_plugin_name` rejects `/`, so a subdir install never creates a category path (`hermes_cli/plugins_cmd.py:283-306`) |
+| Keep `kind: backend` for toolbox categories | `backend` is "pluggable backend for a core tool"; bundled backends auto-load, user-installed ones are gated on `plugins.enabled` (`hermes_cli/plugins_discovery.py:307-328`) |
+| Match the directory name to `name:` | When overriding a bundled plugin, a differing directory name trips the impostor rule (`hermes_cli/plugins_discovery.py:228-239`) |
+
+Config and state therefore live at `plugins.entries.<name>.settings.*` and
+`<home>/plugin-data/<name>/` (`hermes_cli/plugins_state.py:79-80`).
+
+**Check:** `grep -E '^name:' toolbox/*/plugin.yaml` must match the directory
+leaf of each installed plugin under `~/.hermes/plugins/`.
+
+## 2. Manifest fields
+
+Declare `manifest_version: 2`. Never guess a higher number: load tolerates it
+with a warning, but `hermes plugins install` **hard-rejects** anything above 2
+(`pm/plugin_declarations.py:77-79`).
+
+Fields we use, and their real effect:
+
+| Field | Effect | Notes |
+|---|---|---|
+| `name`, `version`, `description`, `author` | metadata + identity | `description` is what the Plugins hub shows |
+| `kind` | load gating | `backend` (see above) |
+| `manifest_version` | schema level | `2` |
+| `provides_tools` | **audited** | `hermes plugins validate` fails on an undeclared registration; warns on a declared-but-unregistered tool (`hermes_cli/plugin_validate.py:537-561`). Must be exact. |
+| `requires_hermes` | **load-blocking** | A mismatch records an error and skips the plugin *before import* (`hermes_cli/plugins_loader.py:659-665`). Only declare it if you mean it. |
+| `config_schema` | settings UI + validation | Section 4 |
+| `license`, `homepage`, `tags`, `label` | presentation | Cheap; improves the catalog card |
+| `python_dependencies` | **warn only** | Hermes never installs them (`hermes_cli/plugins_manifest.py:401-403`) |
+| `requires_env` | install-time prompt | Bare `UPPER_SNAKE_CASE` names, written to `<home>/.env` (`hermes_cli/plugins_cmd_install.py:242-271`) |
+
+Inert — declare only for human readers: `provides_web_providers`,
+`provides_browser_providers`, `capabilities`, `emits`, `listens`, `depends`,
+`hermes`. Nothing reads them (`hermes_cli/plugins_manifest.py:33-40` plus a
+repo-wide grep). Registering a real web provider is a `ctx` call, not a
+manifest field.
+
+Unknown fields warn once you are on `manifest_version: 2` (debug on v1). Keep
+the manifest to known keys so warnings stay meaningful.
+
+## 3. `register(ctx)`
+
+`register` is called **exactly once**, after the module body runs, on a worker
+thread under a **10 s default deadline** (`hermes_cli/plugins_loader.py:44`,
+`:703`). A timeout abandons the thread — it is never killed — and eight
+abandoned loaders block further loads (`:92-103`).
+
+| Rule | Why |
+|---|---|
+| All registration happens **inside** `register(ctx)`, never at import | Only `ctx.register_tool` creates the ledger entry that unload disposes and that `hermes plugins list` counts (`hermes_cli/plugins_context.py:335-345`) |
+| No network I/O, no subprocess, no thread, no `spawn_task`, no writes to `~/.hermes` in `register()` | `hermes plugins validate` runs it in a probe subprocess with a scratch home, a stub `ctx.state`, defaults-only `get_config`, and a 30 s cap (`hermes_cli/plugin_validate.py:41`, `:258`, `:321-338`) |
+| **Never raise** for a missing backend or optional dependency | An exception in `register()` disposes the plugin's registrations and marks it failed; other plugins are unaffected (`hermes_cli/plugins_loader.py:714-727`). Report unavailability from the handler, or gate with `check_fn` |
+| Do not touch `ctx.manifest` or `ctx.plugin_config` | `manifest` raises `AttributeError` in the probe; `plugin_config` exists *only* in the probe (`hermes_cli/plugin_validate.py:256`) |
+| Pair every acquire with `ctx.on_unload` | Teardown is reverse-acquisition order and best-effort (`hermes_cli/plugins_ledger.py:241-251`) |
+
+Do not branch on `ctx.plugin_id == "hermes_validate_probe_plugin"` unless you
+must: a plugin whose `register()` is already side-effect-free never needs to.
+
+## 4. Configuration
+
+**Rule: `config_schema` is the only declaration of plugin settings, and
+`ctx.get_config` is the only reader.**
+
+Values live at `plugins.entries.<plugin_id>.settings.<key>`.
+`ctx.get_config(key, default)` walks `settings.*`, then the legacy `config.*`,
+then your default, stopping at the first missing segment
+(`hermes_cli/plugins_context.py:80-90`). The schema is *not* consulted on read:
+a key absent from `config_schema` still resolves if it is in YAML.
+
+Schema shape per key: `type` (`str|int|float|bool|list|dict|secret`),
+`default`, `description`, and optionally `choices`, `required`, `label`.
+Declaring `type` **and** `default` is what keeps the load silent and the
+settings form useful — `required: true` with no default warns on every load
+(`hermes_cli/plugins_manifest.py:218-224`).
+
+Two writers with different behaviour:
+
+| Writer | Validation |
+|---|---|
+| Settings UI / `hermes plugins config` (`save_plugin_settings`) | Rejects unknown keys, wrong types, out-of-`choices` values, and secrets; **no coercion** (`hermes_cli/plugins_settings/fields.py:136-153`) |
+| `ctx.set_config` (the plugin's own path) | **No schema check at all** (`hermes_cli/plugins_state.py:66-90`) |
+
+A wrong type in a hand-edited `config.yaml` is only *warned* about at the next
+load (`hermes_cli/plugins_manifest.py:225-235`). So coerce defensively in your
+own code: `int(ctx.get_config("timeout_s", 300))`.
+
+Other rules:
+
+- **Never read `config.yaml` yourself.** Hand-parsing a top-level
+  `<plugin>:` block bypasses validation, the settings UI, per-profile homes,
+  and the probe's stub.
+- **No absolute user paths as defaults.** Derive defaults from
+  `Path.home()` / `tempfile.gettempdir()` or make the key required.
+- Credentials use `type: secret`, which stores the value in `.env` under
+  `env:` or `<PLUGIN_ID>_<KEY>` — and therefore **`get_config` will not return
+  it**; read the env var (`hermes_cli/plugins_settings/fields.py:66-74`).
+- Keep the env-var fallback for non-Hermes consumers, but name it after the
+  key and document it once.
+
+## 5. Tool handlers
+
+A handler returns either
+
+1. a **`str`** (conventionally `json.dumps(payload)`), or
+2. exactly `{"_multimodal": True, "content": [...]}` with `content` a list.
+
+A plain `dict` is **rejected** as `tool_result_contract`
+(`tools/registry.py:996-1012`).
+
+- Catch expected failures and return `json.dumps({"error": "..."})`. Anything
+  you let escape becomes an opaque `Tool execution failed: <ExcType>: <msg>`
+  with the traceback only in the log (`tools/registry.py:1027-1048`).
+- Signature: `handler(args)` or `handler(args, **kwargs)` — the dispatcher
+  injects extra kwargs by inspection (`tools/registry.py:1028-1031`).
+- `check_fn` is **not** a registration-time probe. It runs when tool
+  definitions are built, cached 30 s, with a 10 s timeout, and **a raise means
+  "tool unavailable"** (`tools/registry.py:208-211`, `:413-470`). Keep it
+  cheap and non-raising; prefer returning `True` and reporting backend
+  failures from the handler, as `toolbox-web` does.
+- One toolset string per tool so Hermes can toggle per profile × platform.
+- `is_async: True` only when the handler really is an `async def`.
+
+## 6. Timeouts — the hard ceiling
+
+Plugin tools are always **sequential barriers** (they are absent from
+`_PARALLEL_SAFE_TOOLS`, a name allowlist in
+`agent/tool_dispatch_helpers.py:36-47`). Their deadline resolves
+`timeouts.tools.sequential_call` → `timeouts.tools.concurrent_batch` → env
+`HERMES_CONCURRENT_TOOL_TIMEOUT_S` → **420 s** default
+(`agent/tool_executor.py:144`, `:857-864`).
+
+**You cannot raise your own deadline.** `execution_timeout` and
+`deadline_floor` exist on the registry entry but are not exposed by
+`ctx.register_tool` (`tools/registry.py:168`, `:176-179` vs
+`hermes_cli/plugins_context.py:302-307`).
+
+Consequences for any handler that polls:
+
+- Keep the internal budget comfortably under 420 s (~300 s) and make it a
+  config key.
+- Return a resume handle (`job_id`, `next_offset`) **before** the budget ends,
+  never after.
+- On timeout the run is abandoned with a terminal event but the worker thread
+  is not killed — a runaway poll keeps running invisibly.
+- Never block on `input()`; there is no interactive channel.
+
+## 7. Skills
+
+**A `skills/` directory inside a `plugin.yaml` plugin is never scanned.**
+There is no auto-discovery for native plugins — only `plugin.json` packages
+get `skills/*/SKILL.md` registered automatically
+(`hermes_cli/plugins_loader.py:836-840`).
+
+Register each one explicitly, from `register()`:
+
+```python
+from pathlib import Path
+for md in sorted((Path(__file__).parent / "skills").glob("*/SKILL.md")):
+    ctx.register_skill(md.parent.name, md)
+```
+
+Rules (`hermes_cli/plugins_content.py:42-60`):
+
+- Name must match `[a-zA-Z0-9_-]+` and must not contain `:`. It is exposed as
+  `<plugin name>:<name>` — e.g. `toolbox-web:web-research`.
+- The path must exist or it raises `FileNotFoundError` — guard the glob so a
+  missing optional skill cannot fail `register()`.
+- Registered skills are **read-only** (not editable via `skill_manage`), are
+  not copied into `~/.hermes/skills/`, and vanish when the plugin is disabled.
+
+## 8. Verifying a plugin
+
+```bash
+hermes plugins validate <name>          # capability probe: declared vs actual
+hermes plugins list                     # loaded?, tools registered?, errors
+python -m compileall -q toolbox/<cat>   # syntax
+python tests/test_<cat>.py              # logic tests, outside Hermes
+```
+
+`hermes plugins validate` is the authority on declared-vs-registered drift: an
+undeclared tool is a **failure**, a declared-but-missing tool is a **warning**.
+It does **not** audit skills, web providers, or browser providers
+(`hermes_cli/plugin_validate.py:537-541`), so those need manual checks.
+
+After installing or reinstalling, confirm the installed copy matches the repo —
+a stale `~/.hermes/plugins/<name>/` is silent and total:
+
+```bash
+diff -r --exclude=__pycache__ ~/.hermes/plugins/<name> toolbox/<cat>
+```
+
+## 9. Repo-level rules (already in the README, restated as tests)
+
+- Logic modules import **zero** Hermes code — plain HTTP/filesystem, unit
+  testable outside Hermes (`python tests/test_<cat>.py`). The plugin layer is
+  schemas + thin handlers.
+- Stdlib only. No vendor SDKs.
+- Tool descriptions are for the agent as consumer: what it does, when to pick
+  it over its siblings. No endpoints, config keys, or pipeline mechanics.
+- A category never imports another category.
+
+---
+
+## Where Hermes contradicts itself
+
+Do not encode these in a plugin; they are traps we have already hit.
+
+| # | Issue |
+|---|---|
+| 1 | `manifest_version > 2` "warns and loads" per `plugins_manifest.py:3` — but `hermes plugins install` **hard-rejects** it (`pm/plugin_declarations.py:77-79`) |
+| 2 | `plugins_settings/fields.py:5-8` claims `ctx.set_config` is "the same writer" — same storage, but **no validation** |
+| 3 | `tools/registry.py:1064` says "plugin tools can declare" a `deadline_floor` — unreachable through `ctx.register_tool` |
+| 4 | The validate probe exposes `plugin_config` (absent at runtime) and lacks `manifest` (present at runtime) |
+| 5 | `provides_web_providers` / `provides_browser_providers` are accepted manifest fields with **no reader anywhere** |
+| 6 | The probe audits tools/hooks/middleware only, so skills and provider registrations are never diffed against declarations |
+
+---
+
+## Audit — current debt in this repo (2026-12-12)
+
+Every category violates at least the configuration rules. This table is the
+work list; fix in the order given.
+
+| # | Issue | `audio` | `vision` | `web` | Fix |
+|---|---|---|---|---|---|
+| 1 | `config_schema` absent, config hand-parsed from a top-level `<plugin>:` block in `config.yaml` | yes | yes | yes | §4 |
+| 2 | Hardcoded absolute user path as a default | `/home/davide/Music` | — | `/home/davide/Pictures/firecrawl` | §4 |
+| 3 | No `manifest_version: 2` | yes | yes | yes | §2 |
+| 4 | `provides_tools` accuracy | ok | ok | ok | §2 |
+| 5 | Bundled `skills/` never registered via `ctx.register_skill` | n/a | n/a | **yes** — `web-research` unreachable | §7 |
+| 6 | Installed copy stale vs repo | — | — | **yes**: installed `0.2.0` without `skills/`, repo `0.3.0` | §8 |
+| 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | `JOB_DEADLINE = 300.0` hardcoded, not passed from the handler | §6 |
+| 8 | Missing presentation fields (`license`, `homepage`, `tags`) | yes | yes | yes | §2 |
+
+Item 5 + 6 mean the `web-research` skill has **never reached an agent**: the
+installed plugin predates the skill, and even a fresh install would not
+register it without the `register_skill` call.
