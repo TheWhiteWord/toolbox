@@ -98,8 +98,10 @@ diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-web toolbox/web
 ```
 
 The install clones from git HEAD, so **commit before installing** — uncommitted
-work is silently left out. The `diff` is the only reliable check that the
-running copy matches the working tree.
+work is silently left out. `--force` replaces files but keeps any file the new
+source no longer has, so after deleting a file remove it from the installed
+copy too. The `diff` is the only reliable check that the running copy matches
+the working tree.
 
 ## Deliberate choices
 

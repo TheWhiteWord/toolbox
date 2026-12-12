@@ -209,6 +209,10 @@ a stale `~/.hermes/plugins/<name>/` is silent and total:
 diff -r --exclude=__pycache__ ~/.hermes/plugins/<name> toolbox/<cat>
 ```
 
+`--force` replaces changed files but **keeps files the source no longer has**,
+so a deleted file lingers in the installed copy until removed by hand — the
+`diff` reports it as `Only in …`.
+
 ## 9. Repo-level rules (already in the README, restated as tests)
 
 - Logic modules import **zero** Hermes code — plain HTTP/filesystem, unit
