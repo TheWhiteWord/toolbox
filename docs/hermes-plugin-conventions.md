@@ -126,6 +126,11 @@ Other rules:
   catches every exception turns that raise into "value absent", so the setting
   is silently ignored and never appears in the settings form (whose renderer
   skips the same key). Name it `vision_model`, not `model`.
+- **A schema `default:` is display-only.** `get_config` returns the default
+  *you pass* for an unset key — the schema is never consulted on read — so
+  `default: "pocket_tts"` in YAML plus `get("tts_model", "")` in code yields
+  `""`. Pass the constant: `get("tts_model", DEFAULT_TTS_MODEL)`, keep the
+  constant in code, and pin it to the manifest with a test.
 - **A `choices` list is what makes a field a picker.** `config_schema` is read
   verbatim from the installed `plugin.yaml`; there is no hook to fill choices
   from a backend, so a picker's list is maintained by hand. `save_plugin_settings`
