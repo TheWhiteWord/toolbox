@@ -333,10 +333,18 @@ new categories should be checked against the same list.
 | 8 | Missing presentation fields (`license`, `homepage`, `tags`) | `homepage` + `tags` | `homepage` + `tags` | `homepage` + `tags` | §2 |
 | 9 | No plugin `README.md`; `docs/` carries plans, phase tables and job specs | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.2** | §10 |
 
-All three categories are compliant and verified with `hermes plugins validate`
+All four categories are compliant and verified with `hermes plugins validate`
 on both the repo directory and the installed copy. No `license` is declared
 anywhere: the repository has no licence file, and inventing one would be worse
 than the warning.
+
+`toolbox/utils` joined last and has no tool surface at all: it registers TTS and
+transcription providers, so `provides_tools` is legitimately absent and the
+"declared tools — matches registrations" check has nothing to compare. A
+provider adapter must import Hermes's ABC, which is the one place the
+"logic modules carry zero Hermes imports" rule bends — the adapter stays a thin
+shim over a Hermes-free transport module, and the transport is what the tests
+cover.
 
 Defects found while applying the conventions, each now covered by a test:
 
