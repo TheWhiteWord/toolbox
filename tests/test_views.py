@@ -236,6 +236,113 @@ def test_apply_without_content_key_is_untouched():
     assert views.apply(page, {"focus": "x"}) == page
 
 
+# --- regressions found by driving the real Hermes registry ----------------
+
+def test_must_contain_accepts_a_bare_string():
+    """A model may send one string. Iterating it asks about single
+    characters and reports a match on any page containing them."""
+    out = views.apply({"markdown": PAGE}, {"must_contain": "CancelledError"})
+    assert [v["needle"] for v in out["verdicts"]] == ["CancelledError"]
+    assert out["overall"] == "match"
+    out = views.apply({"markdown": PAGE}, {"must_contain": "zzz-absent"})
+    assert out["overall"] == "no_match"
+
+
+def test_must_contain_string_never_splits_into_characters():
+    out = views.apply({"markdown": "# Title\n\nplain body\n"},
+                      {"must_contain": "shield"})
+    needles = [v["needle"] for v in out["verdicts"]]
+    assert needles == ["shield"]
+    assert out["overall"] == "no_match"
+
+
+def test_non_numeric_max_chars_is_a_clean_view_error():
+    page = {"markdown": PAGE}
+    for bad in ("big", True, 0, -5):
+        try:
+            views.apply(page, {"max_chars": bad})
+        except views.ViewError as exc:
+            assert "max_chars" in str(exc)
+        else:
+            raise AssertionError(f"max_chars={bad!r} must be refused")
+    # A numeric string is a legitimate form and must still work.
+    assert views.apply(page, {"max_chars": "40"})["returned"] == 40
+
+
+def test_focus_matches_accented_words():
+    doc = views.parse("# Docs\n\nPerché il timeout è importante per "
+                      "l'attività in corso.\n")
+    out = views.focus(doc, "perché attività")
+    assert out["passages"] and out["fallback"] is False
+
+
+def test_views_refuse_non_markdown_content():
+    page = {"url": "u", "html": "<h1>x</h1><p>body</p>"}
+    for args in ({"toc": True}, {"focus": "body"}, {"must_contain": ["x"]},
+                 {"section": "x"}):
+        try:
+            views.apply(page, args)
+        except views.ViewError as exc:
+            assert "markdown" in str(exc)
+        else:
+            raise AssertionError(f"{args} on html must be refused")
+    # Without a view the html read is still capped and resumable.
+    out = views.apply(page, {"max_chars": 5})
+    assert out["html"] == "<h1>x" and out["truncated"] is True
+
+
+def test_focus_stays_within_one_total_budget():
+    md = ("# T\n\n" + "task " * 2000 + "\n\n## S\n\n" + "cancel task " * 500)
+    out = views.focus(views.parse(md), "cancel task", max_chars=600)
+    total = sum(len(p["text"]) for p in out["passages"])
+    assert total <= 620, total  # 600 plus one ellipsis per passage
+    assert out["returned"] >= 1
+
+
+def test_must_contain_counts_agree_within_scope():
+    """A keyword that only appears in a heading is still on the page: an
+    unscoped read must report one consistent count, not block-count."""
+    out = views.must_contain(views.parse("# Timeouts\n\nno keyword here\n"),
+                             ["Timeouts"])
+    verdict = out["verdicts"][0]
+    assert verdict["verdict"] == "match"
+    assert verdict["count"] == verdict["count_on_page"] == 1
+
+
+def test_toc_is_capped():
+    md = "".join(f"## Section number {i}\n\nbody {i}\n\n" for i in range(300))
+    out = views.toc(views.parse(md), max_chars=500)
+    assert out["total_sections"] == 300
+    assert out["truncated"] is True
+    assert 0 < out["returned"] < out["total_sections"]
+
+
+def test_toc_not_truncated_when_it_fits():
+    out = views.toc(views.parse(PAGE))
+    assert out["truncated"] is False
+    assert out["total_sections"] == out["returned"] == 4
+
+
+def test_apply_pages_shares_one_total_budget():
+    """A 30-page crawl must not return 30 x max_chars."""
+    pages = [{"markdown": "word " * 3000} for _ in range(30)]
+    out = views.apply_to_pages(pages, {}, default_max_chars=12000,
+                               total_chars=48000)
+    total = sum(p["returned"] for p in out)
+    assert total <= 48000 + 30 * 2, total  # ellipsis slack per page
+    assert all(p["next_offset"] for p in out)  # each page still resumable
+
+
+def test_apply_pages_respects_the_smaller_of_the_two_caps():
+    pages = [{"markdown": "x" * 50000} for _ in range(3)]
+    out = views.apply_to_pages(pages, {"max_chars": 1000}, total_chars=48000)
+    assert [p["returned"] for p in out] == [1000, 1000, 1000]
+    out = views.apply_to_pages(pages, {}, default_max_chars=12000,
+                               total_chars=1500)
+    assert all(p["returned"] <= 500 for p in out)  # floor keeps pages readable
+    assert sum(p["returned"] for p in out) <= 1500
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

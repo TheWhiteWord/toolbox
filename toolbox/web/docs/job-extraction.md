@@ -300,3 +300,37 @@ copy, which registers 8 tools and the `web-research` skill.
 Still open: `hermes plugins config toolbox-web` renders the new settings, but
 no agent session has run against the new views yet — first real use is the
 honest verification. Deferred items unchanged.
+
+## Verification pass (2026-12-12)
+
+Job ONE was re-verified by driving the **real Hermes registry**
+(`tools.registry.dispatch`, with argument validation and result
+normalisation) and a live matrix across page shapes, not just the handler
+functions. Eight defects surfaced and were fixed:
+
+| # | Found | Effect | Fix |
+|---|---|---|---|
+| 1 | `must_contain: "shield"` (a string, not a list) | iterated into six one-character needles and reported `overall: match` — a **false positive** an agent would trust | `_needle_list` coerces |
+| 2 | `max_chars: "big"` | raw `int()` text as the error | `_int_arg` → clean `ViewError` |
+| 3 | Non-ASCII queries | `[a-z0-9_]+` cut accents: `attività` → `attivit` | Unicode `[^\W_]+` |
+| 4 | A view with `formats: ["html"]` | parsed HTML as markdown, garbage outline | refused with a clear error |
+| 5 | `focus` on a huge page | per-passage cap only: 5 × `max_chars` | one shared budget |
+| 6 | `must_contain` counting | `count` (blocks) disagreed with `count_on_page` (markdown); a heading mention read as `partial` | count over the page text |
+| 7 | `toc` on an index page | unbounded: hundreds of headings | capped, with `total_sections` + `truncated` |
+| 8 | `/(unclosed/` needle | bare `re.error`, no needle named | wrapped with the needle |
+
+Plus one gap the live crawl exposed: `max_chars` was per page, so a 25-page
+crawl returned 100 KB+ in one result. `apply_to_pages` now bounds the whole
+payload with `batch_max_chars` (default 48 000) shared across pages, each
+page keeping its own `next_offset`. Measured: 25 pages → exactly 48 000
+characters returned, all 25 resumable.
+
+Live matrix, all with a correct top hit and no failures: Wikipedia (281 KB),
+GitHub, PEP 8, `example.com` (156 chars), Hacker News, rust-lang, a Stack
+Overflow thread, a 41 KB arXiv PDF (`engine: local-pdf`, 36-section toc,
+`focus` correct). Edge cases exercised: `offset` past the end, empty
+markdown, unknown section id, 404 body, blank query, 9 needles, conflicting
+views. Parse cost is ~1 ms on a 281 KB page; every call was dominated by
+network.
+
+Tests: `tests/test_views.py` now 33 checks; all five suites pass.

@@ -41,3 +41,7 @@ config_schema:
     type: int
     default: 12000
     description: "Default cap on characters returned per page read."
+  batch_max_chars:
+    type: int
+    default: 48000
+    description: "Total characters a crawl or batch scrape may return across all pages; the per-page cap shares this budget."

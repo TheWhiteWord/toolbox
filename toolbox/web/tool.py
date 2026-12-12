@@ -23,6 +23,7 @@ DEFAULT_SEARXNG_URL = os.environ.get("SEARXNG_URL", searxng.DEFAULT_BASE)
 DEFAULT_FIRECRAWL_URL = os.environ.get("FIRECRAWL_API_URL", firecrawl.DEFAULT_BASE)
 DEFAULT_JOB_DEADLINE_S = 240
 DEFAULT_MAX_CHARS = views.DEFAULT_MAX_CHARS
+DEFAULT_TOTAL_CHARS = views.DEFAULT_TOTAL_CHARS
 
 # The executor runs plugin tools as sequential barriers under a 420 s
 # deadline and gives no way to raise it, so a longer poll budget is a lie:
@@ -195,6 +196,8 @@ def _config() -> dict:
         "job_deadline_s": _positive_int(get, "job_deadline_s",
                                         DEFAULT_JOB_DEADLINE_S),
         "max_chars": _positive_int(get, "max_chars", DEFAULT_MAX_CHARS),
+        "batch_max_chars": _positive_int(get, "batch_max_chars",
+                                         DEFAULT_TOTAL_CHARS),
     }
 
 
@@ -405,7 +408,7 @@ SCHEMA_CRAWL = {
             },
             "max_chars": {
                 "type": "integer",
-                "description": "Cap on characters returned per page; default 12000.",
+                "description": ("Cap on characters returned per page; default 12000. The whole result is also held to a total budget, so pages share it."),
             },
         },
         "required": [],
@@ -453,7 +456,7 @@ SCHEMA_BATCH = {
             },
             "max_chars": {
                 "type": "integer",
-                "description": "Cap on characters returned per page; default 12000.",
+                "description": ("Cap on characters returned per page; default 12000. The whole result is also held to a total budget, so pages share it."),
             },
         },
         "required": [],
@@ -475,7 +478,8 @@ def _with_view_pages(result: dict, args: dict, cfg: dict) -> dict:
     try:
         pages = views.apply_to_pages(
             result.get("pages"), args,
-            default_max_chars=cfg.get("max_chars") or DEFAULT_MAX_CHARS)
+            default_max_chars=cfg.get("max_chars") or DEFAULT_MAX_CHARS,
+            total_chars=cfg.get("batch_max_chars") or DEFAULT_TOTAL_CHARS)
     except views.ViewError as exc:
         return {"error": str(exc)}
     out = {k: v for k, v in result.items() if k != "pages"}

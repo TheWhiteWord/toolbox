@@ -27,6 +27,10 @@ import re
 from dataclasses import dataclass
 
 DEFAULT_MAX_CHARS = 12000
+# A crawl returns many pages in one payload: per-page caps alone let a
+# 25-page walk fill the context several times over.
+DEFAULT_TOTAL_CHARS = 48000
+_MINCAP = 500
 MAX_FOCUS_PASSAGES = 5
 MAX_NEEDLES = 8
 _EXCERPT_CHARS = 220
@@ -36,7 +40,7 @@ _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 _LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+")
 _TABLE_ROW = re.compile(r"^[ \t]*\|")
-_TOKEN = re.compile(r"[a-z0-9_]+")
+_TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 _REGEX_NEEDLE = re.compile(r"^/(.*)/([imsx]*)$", re.DOTALL)
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _CODE_SPAN = re.compile(r"`([^`]*)`")
@@ -53,6 +57,34 @@ _STOP = frozenset(
 
 class ViewError(ValueError):
     """Invalid or conflicting view parameters."""
+
+
+def _int_arg(args: dict, key: str, default: int) -> int:
+    """Coerce a numeric argument, refusing a value the agent cannot have
+    meant — ``max_chars: "big"`` must read as a mistake, not as a crash
+    message from ``int()``."""
+    value = args.get(key)
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise ViewError(f"{key} must be an integer, got a boolean")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ViewError(f"{key} must be an integer, got {value!r}")
+
+
+def _needle_list(value) -> list | None:
+    """``must_contain`` arrives as a list, but a model may send one string.
+    Iterating that string would silently ask about single characters and
+    report a match on any page containing them."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [value] if value.strip() else None
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value if str(v).strip()] or None
+    return [str(value)]
 
 
 @dataclass(frozen=True)
@@ -228,24 +260,43 @@ def truncate(text: str, max_chars: int, offset: int = 0) -> dict:
     }
 
 
-def toc(doc: Doc, max_depth: int | None = None) -> dict:
-    """The outline only — no body. Cheapest way to see what a page holds."""
-    sections = []
+def toc(doc: Doc, max_depth: int | None = None,
+        max_chars: int = DEFAULT_MAX_CHARS) -> dict:
+    """The outline only — no body. Cheapest way to see what a page holds.
+
+    Capped like every other view: a generated index page can carry hundreds
+    of headings, and an outline that blows up the context is the same
+    failure it exists to prevent.
+    """
+    entries: list[dict] = []
     for i, head in enumerate(doc.headings):
         if max_depth is not None and head.level > max_depth:
             continue
         start, end = _section_span(doc, i)
-        sections.append({
+        entries.append({
             "id": head.sid,
             "level": head.level,
             "title": head.title,
             "path": list(head.path),
             "chars": end - start,
         })
+
+    budget = max(int(max_chars), 200)
+    kept: list[dict] = []
+    spent = 0
+    for entry in entries:
+        cost = len(entry["title"]) + 60  # JSON overhead per entry
+        if kept and spent + cost > budget:
+            break
+        kept.append(entry)
+        spent += cost
+
     return {
         "view": "toc",
-        "sections": sections,
-        "returned": len(sections),
+        "sections": kept,
+        "returned": len(kept),
+        "total_sections": len(entries),
+        "truncated": len(kept) < len(entries),
         "total_chars": len(doc.markdown),
     }
 
@@ -352,12 +403,20 @@ def focus(doc: Doc, query: str, *, limit: int = MAX_FOCUS_PASSAGES,
                         "section with the section parameter or widen the query"}
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
-    per_passage = max(int(max_chars) // max(int(limit), 1), 200)
-    passages = []
+    # One budget for the whole response, not per passage: five passages at
+    # max_chars each would return five times what was asked for.
+    budget = max(int(max_chars), 200)
+    passages: list[dict] = []
+    spent = 0
     for score, block in scored[:max(int(limit), 1)]:
+        room = budget - spent
+        if passages and room < 120:
+            break
+        cap = min(max(budget // max(int(limit), 1), 120), room)
         body = block.text
-        if len(body) > per_passage:
-            body = body[:per_passage].rstrip() + " …"
+        if len(body) > cap:
+            body = body[:cap].rstrip() + " …"
+        spent += len(body)
         passages.append({
             "id": block.sid,
             "section": list(block.path),
@@ -382,7 +441,10 @@ def _needle_pattern(needle: str) -> tuple[str, re.Pattern[str]]:
         for flag in match.group(2):
             flags |= {"i": re.IGNORECASE, "m": re.MULTILINE,
                       "s": re.DOTALL, "x": re.VERBOSE}[flag]
-        return needle, re.compile(match.group(1), flags)
+        try:
+            return needle, re.compile(match.group(1), flags)
+        except re.error as exc:
+            raise ViewError(f"invalid regex in needle {needle!r}: {exc}") from exc
     words = [re.escape(w) for w in needle.split() if w]
     if not words:
         raise ViewError("empty needle")
@@ -402,8 +464,20 @@ def must_contain(doc: Doc, needles: list[str], *,
     if len(clean) > MAX_NEEDLES:
         raise ViewError(f"at most {MAX_NEEDLES} needles, got {len(clean)}")
 
+    # Count over the page text itself, not over the extracted blocks: a
+    # heading is content the agent asked about, and counting blocks here
+    # made `count` disagree with `count_on_page` on the same page.
     scoped = _scoped_blocks(doc, section_ref)
-    scope_text = "\n\n".join(b.text for b in scoped)
+    if section_ref:
+        index, error = _find_heading(doc, section_ref)
+        if error:
+            raise ViewError(error)
+        assert index is not None
+        start, end = _section_span(doc, index)
+        scope_text = doc.markdown[start:end]
+    else:
+        scope_text = doc.markdown
+
     verdicts = []
     for needle in clean:
         label, pattern = _needle_pattern(needle)
@@ -454,7 +528,7 @@ def _requested(args: dict) -> dict:
         "focus": (args.get("focus") or "").strip() or None,
         "toc": bool(args.get("toc")),
         "section": (args.get("section") or "").strip() or None,
-        "must_contain": args.get("must_contain") or None,
+        "must_contain": _needle_list(args.get("must_contain")),
     }
     exclusive = [name for name in ("focus", "toc", "must_contain")
                  if requested[name]]
@@ -485,14 +559,24 @@ def apply(page: dict, args: dict, *,
         return page
 
     requested = _requested(args)
-    max_chars = int(args.get("max_chars") or default_max_chars)
-    offset = int(args.get("offset") or 0)
+    max_chars = _int_arg(args, "max_chars", default_max_chars)
+    offset = _int_arg(args, "offset", 0)
+    if max_chars <= 0:
+        raise ViewError("max_chars must be positive")
+
+    view_wanted = any((requested["toc"], requested["focus"],
+                       requested["section"], requested["must_contain"]))
+    if view_wanted and key != "markdown":
+        raise ViewError(
+            f"read views work on markdown, but this read returned {key}; "
+            "drop the view or ask for markdown instead")
+
     doc = parse(page[key])
 
     out = {k: v for k, v in page.items() if k != key}
 
     if requested["toc"]:
-        out.update(toc(doc))
+        out.update(toc(doc, max_chars=max_chars))
         return out
     if requested["focus"]:
         out.update(focus(doc, requested["focus"],
@@ -517,7 +601,21 @@ def apply(page: dict, args: dict, *,
 
 
 def apply_to_pages(pages: list, args: dict, *,
-                   default_max_chars: int = DEFAULT_MAX_CHARS) -> list:
-    """Apply the same view to every page in a crawl/batch result."""
-    return [apply(p, args, default_max_chars=default_max_chars)
-            for p in (pages or []) if isinstance(p, dict)]
+                   default_max_chars: int = DEFAULT_MAX_CHARS,
+                   total_chars: int = DEFAULT_TOTAL_CHARS) -> list:
+    """Apply the same view to every page in a crawl/batch result.
+
+    ``max_chars`` is a per-page cap, but a crawl returns one payload: the
+    per-page allowance is additionally bounded by the total budget divided
+    across the pages, so a wide walk cannot fill the context. Pages stay
+    individually resumable through their own ``next_offset``.
+    """
+    kept = [p for p in (pages or []) if isinstance(p, dict)]
+    if not kept:
+        return []
+    requested = _int_arg(args, "max_chars", default_max_chars)
+    share = max(total_chars // len(kept), _MINCAP)
+    per_page = max(min(requested, share), 1)
+    local = dict(args)
+    local["max_chars"] = per_page
+    return [apply(p, local, default_max_chars=per_page) for p in kept]

@@ -23,6 +23,8 @@ Rules of thumb:
   comes back as an `error` payload, not a crash.
 - `max_chars` (default 12000) caps any read. The default read is already
   capped and hands you `next_offset` — a 60 KB page no longer arrives whole.
+- Views read **markdown**. Asking for `formats: ["html"]` together with a
+  view is refused with an `error`; drop the view or ask for markdown.
 - `no_match` from `must_contain` means the page does not contain it; `partial`
   means it is on the page but outside the section you narrowed to. Never
   report `partial` as absent.
@@ -51,8 +53,11 @@ not proof the page exists.
 ## Several pages: `firecrawl_batch_scrape`
 
 Pass known URLs; they fetch in parallel. Use it instead of one scrape per
-URL — fewer round trips, one payload. `max_chars` applies per page. Skip
-pages already fetched this task.
+URL — fewer round trips, one payload. Skip pages already fetched this task.
+
+`max_chars` applies per page, and the whole result shares one total budget
+(about 48k characters by default), so a wide batch stays bounded: each page
+gets its share and keeps its own `next_offset` for the rest.
 
 ## Site discovery: `firecrawl_map` before any crawl
 
@@ -75,8 +80,10 @@ genuinely needed.
   `job_id` to collect the rest (the job lives server-side for about an
   hour).
 - Output is a `pages` list, each with `url`, `title`, `status_code`, and
-  markdown capped by `max_chars` — triage by `status_code` and title
-  before reading bodies.
+  markdown capped by `max_chars`, all sharing the same total budget as a
+  batch — a 25-page walk is bounded, not 25 pages of markdown. Every
+  truncated page still carries its `next_offset`. Triage by `status_code`
+  and title before reading bodies.
 
 ## Screenshot payloads
 
