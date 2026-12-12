@@ -44,7 +44,7 @@ stt.provider = qwen3_asr
        language = caller → stt.qwen3_asr.language
   → {"success", "transcript", "provider"} — never raises
 
-hermes utils [--dry-run]
+hermes utils [--dry-run] · /utils [--dry-run]
   → models.py defaults + saved settings → tts.provider, stt.provider,
     tts.<model>.voice → load_config + save_config
 ```
@@ -59,11 +59,13 @@ hermes utils [--dry-run]
 | `voice_qwen3_tts` | `""` | Qwen3 TTS voice; empty → `tts.qwen3_tts.voice`, then `bella` |
 | `stt_model` | `qwen3_asr` | transcription model to ask Hermes for |
 
-`tts_model` / `stt_model` are **intent**: `hermes utils` writes them (and
-`tts.<model>.voice` when set) into Hermes' own config, through the same writer
-`hermes config set` uses. Nothing is written at load; `--dry-run` shows the diff
-and a rerun is a no-op. The native picker offers only a provider it can select,
-so after switching away from a swap model this command is the way back.
+`tts_model` / `stt_model` are **intent**: `hermes utils` — or `/utils` inside a
+session — writes them (and `tts.<model>.voice` when set) into Hermes' own
+config, with the writer `hermes config set` uses. Nothing runs at load, and no
+hook fires on a settings save (`VALID_HOOKS` has no config event), so saving the
+form only records intent. `--dry-run` shows the diff; a rerun is a no-op. The
+native picker offers only a provider it can select, so after switching away from
+a swap model this command is the way back.
 
 One voice key per model: a static `config_schema` cannot make one field's
 choices follow another's. Empty defaults are deliberate — `get_config` returns
@@ -86,7 +88,7 @@ manifest (no tools, no reserved key, registry mirror, matching defaults).
 ```bash
 hermes plugins install "file:///mnt/AI/Projects/toolbox#toolbox/utils" --force --enable
 hermes plugins validate toolbox/utils
-hermes utils --dry-run
+hermes utils --dry-run   # or /utils --dry-run in a session
 diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-utils toolbox/utils
 ```
 
