@@ -293,28 +293,38 @@ Do not encode these in a plugin; they are traps we have already hit.
 
 ---
 
-## Audit — current debt in this repo (2026-12-12)
+## Audit — what the conventions found
 
-Every category violates at least the configuration rules. This table is the
-work list; fix in the order given.
+Every category has been brought into line under these rules. The table is
+kept as the record of what was found and where the rule for each item lives —
+new categories should be checked against the same list.
 
 | # | Issue | `audio` | `vision` | `web` | Fix |
 |---|---|---|---|---|---|
-| 1 | `config_schema` absent, config hand-parsed from a top-level `<plugin>:` block in `config.yaml` | open | open | **fixed 0.4.0** | §4 |
-| 2 | Hardcoded absolute user path as a default | `/home/davide/Music` | — | **fixed 0.4.0** | §4 |
-| 3 | No `manifest_version: 2` | open | open | **fixed 0.4.0** | §2 |
+| 1 | `config_schema` absent, config hand-parsed from a top-level `<plugin>:` block in `config.yaml` | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.0** | §4 |
+| 2 | Hardcoded absolute user path as a default | **fixed 0.3.0** (`~/Music`) | — | **fixed 0.4.0** | §4 |
+| 3 | No `manifest_version: 2` | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.0** | §2 |
 | 4 | `provides_tools` accuracy | ok | ok | ok | §2 |
-| 5 | Bundled `skills/` never registered via `ctx.register_skill` | n/a | n/a | **fixed 0.4.0** — `web-research` loads now | §7 |
-| 6 | Installed copy stale vs repo | — | — | **fixed 0.4.0** — reinstalled from `file://…#toolbox/web` | §8 |
-| 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | **fixed 0.4.0** — `job_deadline_s`, clamped to 360 | §6 |
-| 8 | Missing presentation fields (`license`, `homepage`, `tags`) | open | open | `homepage` + `tags` added; no `license` in the repo to declare | §2 |
-| 9 | No plugin `README.md`; `docs/` carries plans, phase tables and job specs | **missing** | **missing** | **fixed 0.4.2** — README written, `docs/` reduced to the two API surfaces | §10 |
+| 5 | Bundled `skills/` never registered via `ctx.register_skill` | n/a | n/a | **fixed 0.4.0** | §7 |
+| 6 | Installed copy stale vs repo | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.0** | §8 |
+| 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | **fixed 0.4.0** | §6 |
+| 8 | Missing presentation fields (`license`, `homepage`, `tags`) | `homepage` + `tags` | `homepage` + `tags` | `homepage` + `tags` | §2 |
+| 9 | No plugin `README.md`; `docs/` carries plans, phase tables and job specs | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.2** | §10 |
 
-`toolbox/web` is compliant as of v0.4.2 and verified with
-`hermes plugins validate` on both the repo directory and the installed copy.
-`audio` and `vision` still violate 1, 3, 8 and 9 — same fix, same order
-(**job two**).
+All three categories are compliant and verified with `hermes plugins validate`
+on both the repo directory and the installed copy. No `license` is declared
+anywhere: the repository has no licence file, and inventing one would be worse
+than the warning.
 
-Item 5 + 6 were the serious ones: the `web-research` skill had **never
-reached an agent**. The installed plugin predated it, and even a fresh
-install would not have registered it without the `register_skill` call.
+Defects found while applying the conventions, each now covered by a test:
+
+| Category | Defect | Fix |
+|---|---|---|
+| `audio` | `read_file_text` called `os.path.expanduser` without importing `os` — every `input_file` call raised `NameError`, and no test touched that path | `Path(path).expanduser()` |
+| `vision` | the handler indexed `args["task"]` / `args["images"]`, so a call missing one returned the bare string `"'images'"` | both are checked and named |
+| `web` | nine, all in the view layer: a string `must_contain` split into single-character needles (a false positive), ASCII-only tokenizer, per-passage rather than total budget, `toc` unbounded on index pages, block-vs-page counting disagreement, views applied to HTML, raw `int()`/`re.error` messages, and no aggregate cap on a crawl payload | fixed in v0.4.1; each has a regression test |
+
+The one remaining deviation from §3 is `vision`'s registration-time model
+enum: one `/v1/models` read at load, bounded at 5 s, degrading to a plain
+string, re-validated per call by the handler. It is documented in that
+plugin's README; removing it would be a design decision, not a fix.
