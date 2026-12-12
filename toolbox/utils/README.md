@@ -104,9 +104,8 @@ names, so disable the old one — `hermes plugins disable swap-audio`.
 - **The base URL is injected, not global.** `register()` resolves it once and
   hands it to each provider, so a test can build providers without touching the
   environment.
-- **`is_available()` probes `/health` with a 60 s cache.** The provider ABC asks
-  for no network call, but the picker paints often and `return True` would
-  advertise a dead backend.
+- **`is_available()` probes `/health` with a 60 s cache.** The ABC asks for no
+  network call, yet the picker paints often.
 - **Output is always `.wav`.** The speech endpoint ignores `response_format`
   and answers RIFF/WAVE, so `synthesize` corrects the extension.
 - **The write happens on a command, never at load.** A write in `register()`
