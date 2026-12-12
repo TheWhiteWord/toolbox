@@ -1,6 +1,6 @@
 manifest_version: 2
 name: toolbox-web
-version: 0.4.0
+version: 0.4.1
 description: "Search & extraction tools for the research agent over local backends: SearXNG (scoped web search, entity facts from Wikipedia/Wikidata, query suggestions, live catalog) and Firecrawl Local (page reads with focus/toc/section views, screenshot-to-file, sitemap URL discovery, bounded site crawl, batch scrape). Backends must be running; no API key."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"

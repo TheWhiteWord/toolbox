@@ -252,7 +252,7 @@ work list; fix in the order given.
 | 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | **fixed 0.4.0** — `job_deadline_s`, clamped to 360 | §6 |
 | 8 | Missing presentation fields (`license`, `homepage`, `tags`) | open | open | `homepage` + `tags` added; no `license` in the repo to declare | §2 |
 
-`toolbox/web` is compliant as of v0.4.0 and verified with
+`toolbox/web` is compliant as of v0.4.1 and verified with
 `hermes plugins validate` on both the repo directory and the installed copy.
 `audio` and `vision` still violate 1, 3 and 8 — same fix, same order
 (**job two**).
