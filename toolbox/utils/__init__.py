@@ -26,6 +26,12 @@ session start).
 
 Settings come from ``config_schema`` through ``ctx.get_config`` and are read
 once here, then injected, so no module global is touched at call time.
+
+Hermes installs whole plugins, so the per-profile "install only this part"
+switch is a setting: ``audio_enabled`` / ``comfy_enabled`` stand a component
+down completely — no providers or hooks registered, and its settings stripped
+from every apply (manual or session). Turning one off never un-writes what it
+already wrote; it means "hands off" from now on. Both default to on.
 """
 from __future__ import annotations
 
@@ -37,10 +43,24 @@ logger = logging.getLogger(__name__)
 
 _SETTING_KEYS = ("tts_model", "stt_model")
 _TRUTHY = {"1", "true", "yes", "on"}
+# Component masters: one plugin, per-profile mixes. Hermes installs whole
+# plugins — these settings are the per-profile "install only this part"
+# switch, reversible from the settings form without reinstalling. Mirrored
+# by the manifest defaults, which a test pins to these constants.
+DEFAULT_AUDIO_ENABLED = True
 # The plugin's settings own tts.provider / stt.provider, so drift is repaired at
 # session start unless the user turns that off. Mirrored by the manifest
 # default, which a test pins to this constant.
 DEFAULT_ENFORCE_MODEL = True
+
+
+def _audio_enabled(get) -> bool:
+    return _truthy(get("audio_enabled", DEFAULT_AUDIO_ENABLED))
+
+
+def _comfy_enabled(get) -> bool:
+    from . import comfy
+    return _truthy(get("comfy_enabled", comfy.DEFAULT_COMFY_ENABLED))
 
 
 def _truthy(value) -> bool:
@@ -74,18 +94,21 @@ def _cli_setup(parser) -> None:
                         help="Show what would change and write nothing")
 
 
-def _apply_once(get, dry: bool, include_audio: bool = True) -> tuple[list[str], bool]:
+def _apply_once(get, dry: bool, include_audio: bool = True,
+                include_comfy: bool = True) -> tuple[list[str], bool]:
     """Run the apply and describe it. ``(lines, ok)`` — shared by all surfaces.
 
-    ``include_audio=False`` is the session hook with ``enforce_model`` off:
-    the audio intent stands down (Hermes' own config is authoritative), the
-    comfy-mcp filter still repairs itself.
+    A disabled component is stripped from the settings before the apply, so
+    it never writes intent its profile did not ask for (and never removes a
+    config value either — disabling means "hands off", not "undo").
     """
     from . import apply
 
     settings = _settings(get)
     if not include_audio:
         settings = {**settings, "tts_model": "", "stt_model": ""}
+    if not include_comfy:
+        settings = {**settings, "comfy_mcp_server": "", "comfy_mcp_exclude": ""}
     moved, error = apply.run(settings, dry_run=dry)
     if error:
         return [f"toolbox-utils: {error}"], False
@@ -100,7 +123,9 @@ def _apply_once(get, dry: bool, include_audio: bool = True) -> tuple[list[str], 
 
 def _cli_handler(args, get) -> int:
     """``hermes utils``: write the plugin's choices into Hermes' own config."""
-    lines, ok = _apply_once(get, bool(getattr(args, "dry_run", False)))
+    lines, ok = _apply_once(get, bool(getattr(args, "dry_run", False)),
+                            include_audio=_audio_enabled(get),
+                            include_comfy=_comfy_enabled(get))
     print("\n".join(lines))
     return 0 if ok else 1
 
@@ -111,7 +136,9 @@ def _command(raw_args: str, get) -> str:
     A settings change cannot trigger a write — Hermes fires no hook on it — so
     the action needs a surface you invoke. This is the one that needs no shell.
     """
-    lines, _ok = _apply_once(get, "--dry-run" in str(raw_args or "").split())
+    lines, _ok = _apply_once(get, "--dry-run" in str(raw_args or "").split(),
+                             include_audio=_audio_enabled(get),
+                             include_comfy=_comfy_enabled(get))
     return "\n".join(line.strip() for line in lines)
 
 
@@ -120,13 +147,19 @@ def _session_hook(get) -> None:
     repair the comfy-mcp tool filter when it drifted.
 
     This is the only way the choices repair themselves, because Hermes fires
-    no hook on a settings save. ``enforce_model`` off stands the audio part
-    down; the filter part stands down only when ``comfy_mcp_exclude`` is
-    empty. Hooks are fail-open, so this must not raise.
+    no hook on a settings save. Each part stands down on its own switch: the
+    audio part when ``enforce_model`` is off (or the component itself), the
+    filter part when the component or ``comfy_mcp_exclude`` is off. Hooks are
+    fail-open, so this must not raise.
     """
-    include_audio = _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL))
+    include_audio = (_audio_enabled(get)
+                     and _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL)))
+    include_comfy = _comfy_enabled(get)
+    if not include_audio and not include_comfy:
+        return
     try:
-        lines, _ok = _apply_once(get, dry=False, include_audio=include_audio)
+        lines, _ok = _apply_once(get, dry=False, include_audio=include_audio,
+                                 include_comfy=include_comfy)
     except Exception as exc:  # noqa: BLE001 - a hook must never break a session
         logger.debug("toolbox-utils: could not re-assert the settings: %s", exc)
         return
@@ -136,7 +169,12 @@ def _session_hook(get) -> None:
 
 
 def register_audio(ctx, get) -> None:
-    """The TTS/STT providers, the load-time warnings, the two apply surfaces."""
+    """The TTS/STT providers and the load-time warning. No apply surfaces —
+    those are shared, so ``register`` owns them (``_register_apply_surfaces``).
+    """
+    if not _audio_enabled(get):
+        return
+
     from . import providers
     from .models import DEFAULT_STT_MODEL, STT_MODELS, TTS_MODELS, tts_voice_key
 
@@ -163,22 +201,31 @@ def register_audio(ctx, get) -> None:
         else:
             ctx.register_tts_provider(provider)
 
+
+def _register_apply_surfaces(ctx, get) -> None:
+    """The manual apply surfaces: ``/utils`` in-session and ``hermes utils``.
+
+    Registered whatever the component toggles say: the surfaces apply only
+    what the enabled components own, so the comfy filter keeps its manual
+    apply even with the audio component off.
+    """
     ctx.register_command(
         "utils",
         handler=lambda raw_args: _command(raw_args, get),
-        description=("Apply the toolbox-utils model choices to Hermes' own "
-                     "config (--dry-run to preview)"),
+        description=("Apply the toolbox-utils settings to Hermes' own config "
+                     "(--dry-run to preview)"),
         args_hint="[--dry-run]",
     )
     ctx.register_cli_command(
         name="utils",
-        help="Write toolbox-utils' TTS/STT model choices into Hermes' own config",
+        help="Write toolbox-utils' settings into Hermes' own config",
         setup_fn=_cli_setup,
         handler_fn=lambda args: _cli_handler(args, get),
         description=(
-            "Applies tts_model / stt_model / voice settings to tts.provider, "
-            "stt.provider and tts.<model>.voice. Use it to reclaim the swap "
-            "provider after the native picker switched away."
+            "Applies the enabled components' settings: tts_model / stt_model / "
+            "voice settings to tts.provider, stt.provider and tts.<model>.voice, "
+            "and the comfy-mcp tool filter to the profile's MCP config. Use it "
+            "after a settings change to make it take effect."
         ),
     )
 
@@ -213,6 +260,9 @@ def register_comfy(ctx, get) -> None:
     apply path, so the session hook repairs both.
     """
     from . import comfy
+
+    if not _comfy_enabled(get):
+        return
 
     guard = _truthy(get("comfy_guard_enabled", comfy.DEFAULT_GUARD_ENABLED))
     brief = _truthy(get("comfy_brief_enabled", comfy.DEFAULT_BRIEF_ENABLED))
@@ -263,11 +313,15 @@ def register(ctx) -> None:
 
     register_audio(ctx, get)
     register_comfy(ctx, get)
+    _register_apply_surfaces(ctx, get)
 
     # One session hook for both domains: the audio intent (when enforce_model
     # is on) and the comfy-mcp filter share the apply, and the hook decides
     # inside which part runs.
     from . import comfy as _comfy
     filter_owned = bool(str(get("comfy_mcp_exclude", _comfy.DEFAULT_MCP_EXCLUDE) or "").strip())
-    if _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL)) or filter_owned:
+    wants_audio = (_audio_enabled(get)
+                   and _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL)))
+    wants_comfy = _comfy_enabled(get) and filter_owned
+    if wants_audio or wants_comfy:
         ctx.register_hook("on_session_start", lambda **_kw: _session_hook(get))

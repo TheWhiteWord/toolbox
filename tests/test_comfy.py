@@ -578,6 +578,29 @@ def test_guard_annotates_only_string_results():
     assert out is None  # the dict was not stringified into an annotation
 
 
+def test_register_comfy_stands_down_when_the_component_is_off():
+    """The per-profile master switch: `comfy_enabled` false installs no guard
+    hooks and no briefing hook. Default (unset) is the full behavior."""
+    from toolbox.utils import register_comfy
+
+    class _Ctx:
+        def __init__(self):
+            self.hooks = []
+
+        def register_hook(self, name, fn):
+            self.hooks.append(name)
+
+    off = _Ctx()
+    register_comfy(off, {"comfy_enabled": False}.get)
+    assert off.hooks == []
+
+    default = _Ctx()
+    register_comfy(default, {}.get)
+    assert sorted(default.hooks) == [
+        "post_tool_call", "pre_llm_call", "pre_tool_call",
+        "transform_tool_result"]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

@@ -322,6 +322,22 @@ def test_enforce_model_is_on_and_matches_the_code_default():
     assert schema["enforce_model"]["default"] is DEFAULT_ENFORCE_MODEL
 
 
+def test_component_masters_are_on_and_match_the_code_defaults():
+    """`audio_enabled` / `comfy_enabled` are the per-profile 'install only this
+    part' switches; on is the whole-plugin behavior, and the manifest defaults
+    must mirror the code fallbacks."""
+    import yaml
+
+    from toolbox.utils import DEFAULT_AUDIO_ENABLED, comfy
+
+    schema = yaml.safe_load(MANIFEST.read_text())["config_schema"]
+    for key, default in (("audio_enabled", DEFAULT_AUDIO_ENABLED),
+                         ("comfy_enabled", comfy.DEFAULT_COMFY_ENABLED)):
+        assert schema[key]["type"] == "bool"
+        assert schema[key]["default"] is True
+        assert schema[key]["default"] is default, key
+
+
 def test_manifest_declares_every_hook_it_registers():
     """`validate` fails on a hook registered but not declared, and the probe
     only sees what register() does with the default settings — so with

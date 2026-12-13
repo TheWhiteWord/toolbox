@@ -1,6 +1,6 @@
 manifest_version: 2
 name: toolbox-utils
-version: 0.6.0
+version: 0.7.0
 description: "Local TTS/STT for Hermes itself (pocket_tts, qwen3_tts, qwen3_asr on llama-swap) plus the ComfyUI VRAM guard: unload local models before a render, free ComfyUI after, curate its MCP toolset. Registers providers and hooks, not agent tools. No API key; swap must be running for audio."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
@@ -19,6 +19,10 @@ provides_hooks:
   - transform_tool_result
   - pre_llm_call
 config_schema:
+  audio_enabled:
+    type: bool
+    default: true
+    description: "Per-profile component switch for the audio half (providers + model settings). Hermes installs whole plugins, so this is the reversible 'install only the comfy part' flag: off stands the audio half down completely — no providers registered, its settings never written or repaired. It un-writes nothing."
   base_url:
     type: str
     default: ""
@@ -78,6 +82,10 @@ config_schema:
     choices:
       - qwen3_asr
     description: "Transcription model. Run `hermes utils` to write it into stt.provider."
+  comfy_enabled:
+    type: bool
+    default: true
+    description: "Per-profile component switch for the ComfyUI half (VRAM guard, briefing, MCP tool filter). Off stands the whole comfy half down — no guard or briefing hooks, its settings never written or repaired. It un-writes nothing."
   comfy_guard_enabled:
     type: bool
     default: true
