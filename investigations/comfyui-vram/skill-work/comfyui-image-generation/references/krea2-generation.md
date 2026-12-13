@@ -22,6 +22,8 @@ Three different entry points — NOT interchangeable:
 
 1. **Cloud partner node** `Krea2ImageNode` (category `partner/image/Krea`) — calls
    Krea's hosted API, needs `comfy_org` auth, picks model by name. Simple but cloud + creds.
+   Account auth is NOT in the agent toolset (curated out) — treat this path as unavailable
+   and do not build graphs around it.
 2. **Stock FLUX.1-Krea Dev blueprint** — uses `clip_l` + `t5xxl` text encoders; those
    are NOT installed on this rig, so this blueprint fails here.
 3. **Local Krea 2 Turbo model** `krea2/krea2_turbo_int8_convrot.safetensors` — a custom
@@ -30,7 +32,7 @@ Three different entry points — NOT interchangeable:
 
 Always confirm which one. For local/offline, use path 3.
 
-## Prerequisites (verified present 2026-08-17)
+## Prerequisites (verified present 2026-12-09)
 
 - ComfyUI server up on `http://127.0.0.1:8188` (portable install).
 - Model:        `diffusion_models/krea2/krea2_turbo_int8_convrot.safetensors`
@@ -159,4 +161,5 @@ per-workflow quirks: that workflow's MarkdownNote).
 - **`prompt_no_outputs` HTTP 400:** the API rejects a graph with no terminal node.
   Keep a `SaveImage` as terminator even though you capture the image yourself.
 - **`Krea2ImageNode`** (partner API node) calls Krea's hosted service and needs
-  `comfy_org` auth — NOT the local pipeline described here.
+  `comfy_org` auth — NOT the local pipeline described here, and auth is not in the
+  agent toolset: unavailable, do not build around it.
