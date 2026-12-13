@@ -29,7 +29,7 @@ MEDIA:/absolute/path/to/file.png
 ```
 
 Prefer this over prose description — for creative work the inline view is the
-real sign-off gate. `vision_analyze` is your own QA, not a substitute for
+real sign-off gate. `vision_analyze_task` is your own QA, not a substitute for
 showing the user.
 
 ## SaveImage server-duplicate (standing rule)
@@ -92,8 +92,9 @@ vault in this domain:
 ## General pitfalls (any workflow)
 
 - **Confirm-gated actions — always ask first:** `install_node`, `download_model`,
-  partner/credit runs (`partner_generate`, `api:true`), any BASE edit. Never
-  silent-install or spend credits.
+  setting `confirm_spend` on an `api:true` credit template, any BASE edit. Never
+  silent-install or spend credits. (Partner tools are curated out of the toolset;
+  a credit spend is only reachable through a template's `confirm_spend`.)
 - **Model/encoder names are exact** (incl. extension) and resolve under
   `/media/theww/AI/Models/Diffusion/` via `extra_model_paths.yaml`.
 - **Custom nodes run Python** — only run workflows you've inspected.
