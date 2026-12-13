@@ -1,9 +1,11 @@
-# comfy-mcp tool map (this rig, verified 2026-08-21)
+# comfy-mcp tool map (this rig, verified 2026-12-09 against comfy-mcp 0.10.0)
 
-comfy-mcp is the **operator control plane** for this profile. All tools are prefixed
-`mcp__comfy_mcp__`. The install is a thin wrapper over `comfy-cli` (v1.16.0) talking
-to the existing ComfyUI on `127.0.0.1:8188` (Pixaroma Easy-Install portable). It does
-NOT spawn a second ComfyUI.
+comfy-mcp is the **operator control plane** for this profile. Hermes exposes its tools
+under the `comfy-mcp` toolset by plain name (`run_workflow`, `launch_comfyui`, …). The
+install is a thin wrapper over `comfy-cli` (v1.16.0) talking to the existing ComfyUI on
+`127.0.0.1:8188` (Pixaroma Easy-Install portable). It does NOT spawn a second ComfyUI.
+The visible toolset is curated by the toolbox-utils plugin (SKILL.md Environment):
+partner/credit, account-auth and version-maintenance tools are not exposed.
 
 ## Proven behaviors (empirical — do not re-derive blindly)
 
@@ -15,33 +17,32 @@ NOT spawn a second ComfyUI.
   non-blank verification. The operator's post-fetch step (del dup + PIL check) is
   mandatory — see SKILL.md loop step 9 + `workflow-management.md` §6.
 - **`list_workflow_slots` / `set_workflow_slot` / `vary_workflow`** require **frontend
-  format** (`nodes[]`/`links[]`). They fail on the runnable **API-format** graph. Agent
-  variation = inject prompt/seed into the API JSON directly.
-- **`run_workflow(wait=True)`** blocks until done (default 110s). Long runs:
-  `wait=False` → `prompt_id` → `job(action="wait")`.
+  format** (`nodes[]`/`links[]`). They fail on the runnable **API-format** graph. For
+  variations use `vary_workflow` (frontend) or the batch script route (SKILL.md loop
+  step 7) — do not hand-edit the API JSON.
+- **`run_workflow(wait=True)`** blocks until done (default 110s). Longer renders do NOT
+  go async (`wait=False` is rewritten to `wait=True` by the VRAM guard on a local brain —
+  the result annotation says so) — they take the script route (SKILL.md loop step 7).
+  A run whose own `timeout_seconds` expires keeps executing server-side: poll
+  `job(action="wait")`.
 - **Partner/credit templates** (`api:true` in `search_templates`) spend Comfy Cloud
   credits; `run_workflow` fails closed without `confirm_spend=true`.
 
-## Diagnostic: prove a launched server SURVIVES vs. a call that merely times out
+## Diagnostic: prove a server SURVIVES vs. a call that merely times out
 
-When a launch/long-call appears to "fail" only because it hit the 120s MCP timeout, do
-NOT conclude the server is dead. A blocking agent turn can time out while the detached
-server keeps running. Use an INDEPENDENT background poller so the verdict doesn't depend
-on the call returning:
+A timed-out call is NOT a verdict on the server: a detached ComfyUI keeps running while
+the blocking agent call expires. When a long call "fails" by timeout, prove liveness
+independently of that call:
 
-1. Start a background terminal (`background=true`) running a loop that probes
-   `http://127.0.0.1:8188/system_stats` every ~5s and logs `UP`/`DOWN` + timestamp to a
-   file (NOT stdout you'd have to wait on).
-2. Fire the suspect call. Let it time out — ignore the timeout as a verdict.
-3. Read the poller log: a continuous run of `UP` samples after the call proves the server
-   persists independently. `pgrep` the `main.py` PID + `system_stats.argv` confirms the
-   flags applied.
-4. Re-probe later (e.g. +20s, +3min) to catch a delayed death — a one-shot `curl` right
-   after the call can miss a server that dies a minute later.
+1. Probe `http://127.0.0.1:8188/system_stats` directly (a second terminal, or a
+   background loop logging `UP`/`DOWN` + timestamps to a file — never stdout you'd have
+   to wait on). Continuous `UP` after the call proves the server persists.
+2. `pgrep` the `main.py` PID + `system_stats.argv` confirms which flags applied.
+3. Re-probe later (e.g. +20s, +3min) — a one-shot probe right after the call can miss a
+   delayed death.
 
-This method distinguished "mcp `launch_comfyui` blocks the turn WHEN CALLED INLINE"
-(verdict: must be background-fired) from "the server is actually up and stable" — the
-latter is what an independent poller revealed, correcting an earlier false-negative read.
+(The launch path itself no longer triggers this: the comfy-shim makes `launch_comfyui`
+inline-safe. This diagnostic is for long render/poll calls that hit the 120 s MCP cap.)
 
 ## Mandatory post-fetch dedup
 
@@ -54,33 +55,36 @@ procedure (snapshot-before-run recipe + PIL verify): `workflow-management.md` §
 **Server / lifecycle**
 - `server_info` — confirm ComfyUI up; call FIRST. Returns running/url/hardware/versions/packs.
 - `system_stats` — live VRAM per device, RAM, and `argv` (proves which flags applied).
-- `free_memory` — unload models / free GPU memory.
+- `free_memory` — unload models / free GPU memory (policy: SKILL.md Guardrails — cloud
+  brain's tool; locally the guard already frees).
 - `launch_comfyui` / `stop_comfyui` / `restart_comfyui` — lifecycle tools (behavior: see SKILL.md).
-- `update_comfyui` — on-demand update (core/nodes/cli). Easy-Install scripts stay primary.
-  Never `switch_comfyui_version` (outside Easy-Install control).
+- `get_logs` — pull server-side traceback/status messages (error recovery: pair with
+  `job(action="error")`).
+- NOT EXPOSED (curated out — ask the user): `update_comfyui`, `switch_comfyui_version`.
 
 **Generation / execution**
 - `validate_workflow(path)` — check graph vs live server (`valid`, `error_count`,
   `spends_credits`). Run BEFORE `run_workflow`.
 - `run_workflow(path, wait=True/False, timeout_seconds=110, confirm_spend=False)` →
   `prompt_id` (+ outputs if wait). Accepts API or UI-export format.
-- `job(action="status"|"wait"|"watch"|"cancel"|"queue")` — inspect/wait on a submitted job.
-- `fetch_outputs(prompt_id, out_dir)` — download outputs to `out_dir`.
+- `job(action="status"|"error"|"wait"|"watch"|"cancel"|"queue")` — inspect/wait on a submitted job.
+- `fetch_outputs(prompt_id, out_dir)` — download a job's outputs to `out_dir`.
 - `upload_file` — stage inputs (img2img/inpaint) into the server's `input/`.
-- `download` — fetch by prompt_id (also works for a configured remote).
 
-**Introspection (live install, custom nodes included)**
-- `nodes` — live `object_info` for a node class (search/filter/graph-walk).
-- `node_dependencies` — a pack's Python deps vs installed venv (read-only).
-- `workflow_deps` — map a workflow's node classes to the packs that provide them.
+**Deps / models**
+- `install_node` — install a custom node pack (confirm with user first).
+- `download_model` — download a model file into the install (confirm with user first);
+  returns a `download_id`.
+- `download(action, download_id)` — TRACK a transfer started by `download_model`
+  (status / wait / cancel). It does NOT fetch job outputs — that is `fetch_outputs`.
 - `search_models` — list/search model files available to the local install.
+- `nodes` / `node_dependencies` / `workflow_deps` — live node introspection, a pack's
+  Python deps, and a workflow's node-class → pack mapping.
 - `discover` — comfy-cli's self-describing command surface (runtime contract).
 
 **Templates**
-- `search_templates` — 588 templates (local + partner). `api:true` = credit spend.
+- `search_templates` — gallery templates (local + partner). `api:true` = credit spend.
 - `get_template` / `fetch_template` / `run_template` — pull / write / run a template.
-- `emit_partner_workflow` — write a LOCAL workflow driving a partner node (no spend);
-  chain → `run_workflow` → `fetch_outputs`.
 
 **Workflow authoring (frontend-format only)**
 - `list_workflow_slots` / `list_workflow_notes` — parameters / markdown notes exposed.
@@ -99,9 +103,11 @@ procedure (snapshot-before-run recipe + PIL verify): `workflow-management.md` §
   - If the MCP wrapper itself is unreachable, the same comfy-cli verbs run directly:
     `~/.local/share/comfy-mcp/bin/comfy workflow <slots|notes|set-slot|…>` (v1.16.0 venv).
 
-**Partner / cloud (credit spend — opt-in only)**
-- `list_partner_models` / `partner_model_schema` / `partner_generate` — hosted models;
-  spend credits. `auth_login` / `auth_status` — Comfy Cloud credentials (read-only).
+**NOT EXPOSED (curated out — ask the user)**
+- Partner/cloud (`partner_generate`, `list_partner_models`, `partner_model_schema`,
+  `emit_partner_workflow`) and account auth (`auth_login`, `auth_status`): paid hosted
+  infra and credentials are outside the agent's toolset. Credit-spending TEMPLATES remain
+  reachable and follow the `confirm_spend` consent rule (SKILL.md Guardrails).
 
 ## Canonical run sequence (operator)
 
@@ -110,7 +116,8 @@ server_info                          # confirm up (launch_comfyui if down)
 list_workflow_slots(<frontend.json>) # introspect typed slots + ADDRs
 validate_workflow(<frontend.json>)   # valid:true, spends_credits:false
 set_workflow_slot(...)               # prompt / seed / size
-run_workflow(<frontend.json>, wait=True)   # -> prompt_id
+run_workflow(<frontend.json>, wait=True)   # -> prompt_id   (longer renders / N variations:
+                                           #  script route per SKILL.md loop step 7)
 fetch_outputs(prompt_id, out_dir=MEDIA/output)
   -> dedup + verify per workflow-management.md §6 (mandatory)
 MEDIA:/mnt/MEDIA/AI-media/output/<file>.png
