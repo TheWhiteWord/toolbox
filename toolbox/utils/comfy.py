@@ -64,13 +64,14 @@ DEFAULT_LOCAL_PROVIDERS = ("llama-swap",)
 # The MCP server this profile's ComfyUI tools come from, and the curated
 # toolset (D6): paid partner infra — the partner_* glob catches
 # partner_generate/partner_model_schema but NOT list_partner_models nor
-# emit_partner_workflow (both are named explicitly) — account auth, the
-# manual VRAM free (the guard owns it), and install maintenance (the user's
-# discipline — the agent asks, never does).
+# emit_partner_workflow (both are named explicitly) — account auth, and
+# install maintenance (the user's discipline — the agent asks, never does).
+# free_memory stays visible: a cloud brain has no guard freeing for it, and
+# locally a manual free is at worst a no-op after the guard's own.
 DEFAULT_MCP_SERVER = "comfy-mcp"
 DEFAULT_MCP_EXCLUDE = (
     "partner_*, list_partner_models, emit_partner_workflow, auth_*, "
-    "free_memory, update_comfyui, switch_comfyui_version"
+    "update_comfyui, switch_comfyui_version"
 )
 
 
@@ -285,8 +286,8 @@ LOCAL_BRIEF = (
     "renders' — your turn waits inside the tool call and the finished outputs "
     "arrive in the result.\n"
     "2. VRAM between you and ComfyUI is managed FOR YOU (local models unload "
-    "before a render, ComfyUI memory frees after). Never call free_memory and "
-    "never unload models yourself.\n"
+    "before a render, ComfyUI memory frees after) — a manual free_memory is "
+    "harmless but never needed while you are the one on the card.\n"
     "3. Short delays around renders are model reloads, not errors. "
     "Monitoring and inspection tools use no VRAM and are always available."
 )

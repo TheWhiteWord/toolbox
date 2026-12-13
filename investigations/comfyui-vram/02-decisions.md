@@ -158,25 +158,30 @@ Defaults today: no filter → all 39 tools enabled.
 
 **The curated list (finalized with the user, 2026-12-09)** —
 `partner_*, list_partner_models, emit_partner_workflow, auth_*,
-free_memory, update_comfyui, switch_comfyui_version` — hides 9 of the 39:
+update_comfyui, switch_comfyui_version` — hides 8 of the 39:
 
 - `partner_generate`, `partner_model_schema` (via `partner_*`), plus
   `list_partner_models` and `emit_partner_workflow` named explicitly — the
   glob misses both (neither starts with `partner_`); paid hosted infra;
   credits are never spent without asking.
 - `auth_status`, `auth_login` (`auth_*`) — account management.
-- `free_memory` — the guard owns VRAM; a manual free fights it.
 - `update_comfyui`, `switch_comfyui_version` — install maintenance; the
   agent asks the user instead (user decision).
 
-Kept visible (30): the render trio, `job`, `get_logs`, `fetch_outputs`,
+**`free_memory` stays visible (user decision, revised same day):** a cloud
+brain has no guard freeing for it, so an explicit free is its only way to
+hand the card back voluntarily; locally the guard already freed (or is
+about to), so a manual call is at worst a no-op. The local briefing says
+exactly that instead of forbidding the call.
+
+Kept visible (31): the render trio, `job`, `get_logs`, `fetch_outputs`,
 `system_stats`, `server_info`, the lifecycle trio, the workflow-surgery
 quintet (`validate_workflow`, `list_workflow_slots`, `set_workflow_slot`,
 `list_workflow_notes`, `vary_workflow`), the template trio, the deps/models
 septet (`workflow_deps`, `nodes`, `node_dependencies`, `install_node`,
-`search_models`, `download_model`, `download`), `upload_file`, and the
-comfy-cli meta-tools `discover`, `which`, `project` (user decision: kept as
-read-only diagnostics).
+`search_models`, `download_model`, `download`), `upload_file`,
+`free_memory`, and the comfy-cli meta-tools `discover`, `which`, `project`
+(user decision: kept as read-only diagnostics).
 
 Design: the plugin owns the curated list as a **settings key**
 (`comfy_mcp_exclude`, default e.g. `partner_*` — paid credit tools never
