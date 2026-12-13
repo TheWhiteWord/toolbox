@@ -560,6 +560,55 @@ def test_guard_reports_a_failed_free():
     assert "ComfyUI VRAM free failed" in out
 
 
+def test_guard_frees_when_transform_fires_before_post():
+    """The live dispatch order on the registry/terminal paths: the transform
+    runs (and owns the entry) before the executor's post — the free must
+    still happen exactly once, and the annotation must carry it."""
+    running = ["qwen-27B-Q2"]
+    handler, seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    name = "mcp__comfy_mcp__run_workflow"
+    with _stub_urlopen(handler2):
+        guard.pre_tool_call(tool_name=name, args={"workflow_path": "x.json"},
+                           tool_call_id="c1")
+        out = guard.transform_tool_result(tool_name=name,
+                                         result='{"status": "success"}',
+                                         tool_call_id="c1", status="success")
+        guard.post_tool_call(tool_name=name, tool_call_id="c1",
+                             status="success")
+    assert "ComfyUI VRAM freed after the job" in out
+    assert len([u for u in seen if u.endswith("/free")]) == 1  # idempotent
+
+
+def test_guard_frees_on_a_dict_result_even_without_a_post():
+    """The MCP render path: the result reaches the hooks as a dict, so the
+    transform returns None (no annotation) — but the free must still settle,
+    or ComfyUI keeps the card and the local brain can never reload."""
+    running = ["qwen-27B-Q2"]
+    handler, seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    name = "mcp__comfy_mcp__run_workflow"
+    with _stub_urlopen(handler2):
+        guard.pre_tool_call(tool_name=name, args={}, tool_call_id="d1")
+        out = guard.transform_tool_result(tool_name=name,
+                                         result={"outputs": []},
+                                         tool_call_id="d1", status="success")
+    assert out is None  # the dict was not stringified into an annotation
+    assert any(u.endswith("/free") for u in seen)  # but the free fired
+
+
 def test_guard_keep_llm_disables_the_unload_and_everything_downstream():
     handler, seen = _plane(lambda: ["qwen-27B-Q2"])
     guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy",

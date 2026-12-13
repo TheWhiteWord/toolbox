@@ -314,7 +314,9 @@ class Guard:
     by post and transform, so the free and the annotation belong to the
     exact call that unloaded. A call that found nothing to unload (cloud
     brain, CPU-only complements) leaves no entry: no free owed, nothing to
-    say (D4).
+    say (D4). Live dispatch may fire transform BEFORE post (and the transform
+    owns the entry), so the free is settled idempotently by whichever runs
+    first (:meth:`_settle`).
     """
 
     def __init__(self, *, swap_base: str, comfy_base: str,
@@ -371,37 +373,58 @@ class Guard:
         except Exception:  # noqa: BLE001 - a hook must never break a tool call
             return None
 
+    def _settle(self, entry: dict[str, Any], status: Any) -> None:
+        """Post-render free — once per entry, whichever hook reaches it first.
+
+        Live dispatch does not guarantee post-before-transform (the registry
+        and terminal paths fire ``transform_tool_result`` first, and the
+        transform owns the state entry), so both hooks may attempt the free;
+        the flags make it idempotent. A blocked call never dispatched, so it
+        loaded nothing to free (``owed=False`` — not a failed free).
+        """
+        if entry.get("freed") is not None or entry.get("owed") is False:
+            return
+        if status == "blocked" or not (
+                self.free_after and entry["report"].get("requested")):
+            entry["owed"] = False  # nothing owed; freed stays None (no line)
+            return
+        entry["freed"] = free(self.comfy_base)
+
     def post_tool_call(self, tool_name: str = "", tool_call_id: str = "",
                        turn_id: str = "", status: str = None,
                        **_kw) -> None:
         """Heavy call over: free ComfyUI when the pre-step unloaded something.
 
-        A blocked call never dispatched, so it loaded nothing to free.
-        Never raises; a failed free is reported through the annotation.
+        A blocked call never dispatched, so it loaded nothing to free. Never
+        raises; a failed free is reported through the annotation. The entry
+        stays for the transform to consume (or the state cap to evict).
         """
         try:
             entry = self._state.get(self._key(tool_call_id, turn_id, tool_name))
             if not entry:
                 return
-            if (self.free_after and status != "blocked"
-                    and entry["report"].get("requested")):
-                entry["freed"] = free(self.comfy_base)
+            self._settle(entry, status)
         except Exception:  # noqa: BLE001 - observer hooks stay silent
             return
 
     def transform_tool_result(self, tool_name: str = "", result: Any = None,
                               tool_call_id: str = "", turn_id: str = "",
-                              **_kw) -> Optional[str]:
+                              status: str = None, **_kw) -> Optional[str]:
         """Append the guard's one-line report to a heavy call's result.
 
         The first string return wins in Hermes, so this only speaks for the
         calls it managed (an entry in state); anything else returns None and
-        the result passes through untouched.
+        the result passes through untouched. The free is settled here too:
+        on the live dispatch paths this hook can run BEFORE ``post_tool_call``
+        (and owns the entry), so a non-string result must still free.
         """
         try:
             key = self._key(tool_call_id, turn_id, tool_name)
             entry = self._state.pop(key, None)
-            if not entry or not isinstance(result, str):
+            if not entry:
+                return None
+            self._settle(entry, status)
+            if not isinstance(result, str):
                 return None
             line = self._annotate(entry)
             return f"{result}\n\n{line}" if line else None
