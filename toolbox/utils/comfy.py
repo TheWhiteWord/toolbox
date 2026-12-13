@@ -54,6 +54,7 @@ DEFAULT_UNLOAD_TIMEOUT = 25.0
 POLL_INTERVAL = 0.2
 
 # Guard behaviour defaults (plugin.yaml mirrors these; a test pins the two).
+DEFAULT_COMFY_ENABLED = True
 DEFAULT_GUARD_ENABLED = True
 DEFAULT_FREE_AFTER = True
 DEFAULT_KEEP_LLM = False
