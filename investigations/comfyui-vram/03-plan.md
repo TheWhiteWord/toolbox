@@ -90,6 +90,50 @@ curated tool list means instructions only ever describe visible tools):
    verification (`docs/open/inference/oom-guard.md`); record the number here
    and, if the user wants, hand it to perch's docs.
 
+## Step 4 results (2026-08-24, toolbox-utils v0.7.0, verified live)
+
+Install: `hermes -p graphic plugins install "file:///…#toolbox/utils"
+--force --enable` → v0.7.0 in `profiles/graphic/plugins/`, validate clean
+(all 14 checks; declared hooks = registered hooks). Curation applied via
+`hermes -p graphic utils`: `mcp_servers.comfy-mcp.tools.exclude` written;
+the agent session confirmed partner/auth tools absent from its toolset.
+`swap-audio` needed no disabling — the enabled entry in graphic's
+`config.yaml` is stale (the plugin is not installed anywhere); nothing
+loads it. The default home (~/.hermes) still runs toolbox-utils v0.5.1.
+
+Scenario A — GPU model resident (qwen-35B-A3B up, ComfyUI down → launched
+by the agent via comfy-mcp): end-to-end through a real `hermes -p graphic
+-z` oneshot session. Observed at 2 s resolution: `launch_comfyui` fired no
+unload (not heavy — correct); `run_workflow` → qwen-35B unloaded (swap
+list empty, 0.34→14.9 GB free), Krea loaded into the freed VRAM, 512²
+render delivered (`503a4cbc_000.png`, ~60k unique colors, server dup
+deduped by the agent per skill), ComfyUI freed after (~15.9 GB free).
+Finding: the release landed up to ~60 s after render end while other
+activity was in flight (queue-drain/idle-branch path); direct idle
+measurement below shows the mechanism itself is fast.
+
+Scenario B — swap serving only `pocket_tts` (one TTS request, 207 KB WAV):
+fired the installed Guard directly with a heavy `run_workflow` call —
+fully inert: no unload (spared), no state entry, no free owed, no
+annotation, pocket_tts untouched. Scenario C — swap unreachable (dead
+port): same inert result, no exceptions.
+
+`/free` latency when idle (models loaded by a fresh render, queue empty):
+POST round-trip **1 ms**; actual VRAM release **≈ 1 s**
+(vram_free 0.75 → 14.88 GB). Answer for perch's oom-guard note: the
+mechanism is effectively instant when the queue is idle; under in-flight
+activity (guard posts right after a job while the worker is busy) the
+release can lag up to ~1 min — the flags land when the queue drains.
+
+Open finding (not a defect): `transform_tool_result` annotates only
+string results (unit-pinned); the comfy-mcp inline result reaches the
+hook as a non-string, so the agent did not see a `[toolbox-utils: …]`
+line on the MCP render path. Script/terminal routes do get the
+annotation. Whether to extend the transform to dict results (e.g. add a
+key instead of replacing the payload) is a design decision pending user
+input.
+
+
 ## Step 5 — Closeout
 
 - Update `toolbox/utils/README.md` (new files, keys, data flow, testing) and
