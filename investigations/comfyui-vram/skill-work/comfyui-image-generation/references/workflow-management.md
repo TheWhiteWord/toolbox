@@ -1,7 +1,7 @@
 # Workflow management — specific procedures (comfy-mcp)
 
-Companion to SKILL.md. Covers the mechanic of each loop step. All tools are
-`mcp__comfy_mcp__*`.
+Companion to SKILL.md. Covers the mechanic of each loop step. Tools are the
+`comfy-mcp` toolset by plain name (Hermes).
 
 ## 1. Locate a workflow
 
@@ -53,10 +53,17 @@ Companion to SKILL.md. Covers the mechanic of each loop step. All tools are
 
 ## 5. Run
 
+Route by expected wall time — the routing table and the script paths live in SKILL.md
+loop step 7 (single home). Within the MCP route:
+
 - `run_workflow(workflow_path, wait=True, timeout_seconds=110)` — runs the frontend file
   (comfy-cli converts internally). Returns `status`, `prompt_id`, `outputs[]`.
-  - Keep `timeout_seconds` ≤ 110 (under the agent's 120s turn budget).
-  - If `wait=False`, follow with `job(prompt_id, wait=True)`.
+  - Keep `timeout_seconds` ≤ 110 (under Hermes' 120 s per-call cap).
+  - `wait=False` is NOT an escape hatch: the VRAM guard rewrites it to `wait=True` on a
+    local brain (the result annotation reports the rewrite). Longer renders take the
+    script route.
+  - A run whose `timeout_seconds` expires keeps executing server-side — recover with
+    `job(action="wait", prompt_id, timeout_seconds=...)` (each poll also ≤120 s).
 
 ## 6. Fetch + mandatory post-fetch (dedup + verify)
 
@@ -91,5 +98,7 @@ Mandatory step (operator standard):
 
 - `install_node` (custom node packs) — Python runs on this machine.
 - `download_model` — bandwidth + disk; confirm target dir.
-- Any partner/`api:true` run — spends credits.
+- Setting `confirm_spend` on an `api:true` credit template — the flag is explicit user
+  consent, nothing else. (Partner tools are curated out of the toolset entirely; a
+  credit spend can only happen through a template run.)
 - Editing a `BASE/` workflow (slot or note).
