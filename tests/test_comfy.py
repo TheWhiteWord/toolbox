@@ -317,12 +317,38 @@ def test_defaults_match_the_decided_design():
     assert comfy.DEFAULT_SCRIPT_PATTERNS == ("run_workflow.py", "run_batch.py")
     assert comfy.DEFAULT_CMD_TOOLS == ("terminal", "execute_code")
     assert comfy.DEFAULT_UNLOAD_TIMEOUT == 25.0  # under the 30 s hook budget
-    assert comfy.DEFAULT_MCP_EXCLUDE == "partner_*"
+    assert comfy.DEFAULT_MCP_EXCLUDE == (
+        "partner_*, list_partner_models, emit_partner_workflow, "
+        "auth_*, free_memory, update_comfyui, switch_comfyui_version")
     assert comfy.DEFAULT_MCP_SERVER == "comfy-mcp"
     assert comfy.DEFAULT_GUARD_ENABLED is True
     assert comfy.DEFAULT_FREE_AFTER is True
     assert comfy.DEFAULT_KEEP_LLM is False
     assert comfy.DEFAULT_BRIEF_ENABLED is True
+
+
+def test_default_exclude_globs_hide_exactly_the_decided_tools():
+    """The partner_* glob misses list_partner_models and
+    emit_partner_workflow (neither starts with partner_) — this pin fails if
+    a tool escapes the curated list, or a kept one gets caught by it."""
+    import fnmatch
+
+    patterns = [p.strip() for p in comfy.DEFAULT_MCP_EXCLUDE.split(",")]
+    hidden = ["partner_generate", "partner_model_schema", "list_partner_models",
+              "emit_partner_workflow", "auth_status", "auth_login",
+              "free_memory", "update_comfyui", "switch_comfyui_version"]
+    kept = ["run_workflow", "generate_image", "run_template", "job", "get_logs",
+            "fetch_outputs", "system_stats", "server_info", "launch_comfyui",
+            "stop_comfyui", "restart_comfyui", "validate_workflow",
+            "list_workflow_slots", "set_workflow_slot", "list_workflow_notes",
+            "vary_workflow", "search_templates", "get_template",
+            "fetch_template", "nodes", "node_dependencies", "workflow_deps",
+            "install_node", "search_models", "download_model", "download",
+            "upload_file", "discover", "which", "project"]
+    for tool in hidden:
+        assert any(fnmatch.fnmatch(tool, p) for p in patterns), tool
+    for tool in kept:
+        assert not any(fnmatch.fnmatch(tool, p) for p in patterns), tool
 
 
 # --- settings parsers -----------------------------------------------------------

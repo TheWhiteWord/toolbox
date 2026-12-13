@@ -44,26 +44,41 @@ Modularity per user request ("modular and independent, not one big bulk"):
   setup functions (audio / comfy); each domain owns its settings keys and
   hooks. Audio behavior unchanged.
 
-## D3 — Render routing for the graphic agent (recommendation, user asked for one clear path)
+## D3 — Render routing for the graphic agent (finalized 2026-12-09)
 
-Both paths allowed, never conflicting, because both are guarded identically:
+One route per job — decided jointly with the user, driven by two hard facts:
+Hermes caps every comfy-mcp call at **120 s** (so a synchronous `wait=True`
+render through MCP cannot exceed ~110 s, and `wait=False` is forbidden
+locally by the guard), and MCP has no batch surface.
 
 | Job | Route | Why |
 |---|---|---|
-| Single render (image or video) | comfy-mcp `run_workflow` / `generate_image` / `run_template`, `wait=True` | one call = one guarded render; the brain stays unloaded for the whole render |
-| N variations / sweeps | skill script `run_batch.py` via terminal | one call = one guarded window around the whole batch |
-| Everything else (inspect, templates, deps, uploads, outputs) | any tool, any time | no VRAM involved, runs in parallel freely |
+| Single short render (images) | MCP `run_workflow` / `generate_image` / `run_template`, `wait=True` | one guarded call; fits the 120 s cap |
+| Long render (video) | script `run_workflow.py --timeout …` via terminal | no MCP cap; same guard (script pattern) |
+| N variations / sweeps | script `run_batch.py` via terminal | one guarded call frees once after all N; MCP has no batch |
+| Live progress on jobs the agent didn't start (user's tab, perch) | script `ws_monitor.py` | MCP `job` covers status; this gives per-node WS progress |
+| Everything else (surgery, templates, deps, models, uploads, outputs, lifecycle, diagnostics) | MCP tools | see D6's kept list |
+
+**Deliberately unrouted scripts** (stay in the skill, not in the agent's
+instructions): `extract_schema.py`, `check_deps.py`, `auto_fix_deps.py` —
+covered by the MCP surgery/deps set; `hardware_check.py`,
+`comfyui_setup.sh`, `health_check.py` — system-manager work, not executor
+work.
+
+**MCP timeout cap kept at 120 s on purpose** (user decision): it is the
+safety net for every other tool; long renders take the script route instead
+of raising it.
 
 Hard rules for the instruction layer (local brain only):
-- **`wait=True` always.** `wait=False` submits in background and the agent's
-  brain reloads mid-render — the exact fight the guard prevents. The guard may
-  enforce this (pre_tool_call can rewrite args) — decide at implementation;
-  default: instructions first, enforcement behind a setting.
+- **`wait=True` always** (the guard enforces it anyway, transparently).
 - **Chained pipelines (txt2img → upscale) belong in ONE workflow** when
   possible; sequential tool calls work but each pays a model reload between
-  steps (D4 makes this inherent).
-- Lifecycle: `launch_comfyui` when the server is down; `stop_comfyui` per the
-  plane's "whoever needs it owns it" rule.
+  steps.
+- **Update/version-switch requests go to the user** (user decision):
+  `update_comfyui` / `switch_comfyui_version` are hidden — the agent asks,
+  never does. Install discipline is the user's.
+- Lifecycle: `launch_comfyui` when the server is down; `stop_comfyui` per
+  the plane's "whoever needs it owns it" rule.
 
 ## D4 — Cleanup policy: VRAM-holding models are the signal, not swap reachability
 
@@ -140,6 +155,28 @@ Verified mechanism: each profile's `mcp_servers.comfy-mcp.tools.include` /
 `tools.exclude` list in config.yaml filters what the agent is offered — exact
 names or fnmatch globs (`hermes tools disable comfy-mcp:<tool>` writes it).
 Defaults today: no filter → all 39 tools enabled.
+
+**The curated list (finalized with the user, 2026-12-09)** —
+`partner_*, list_partner_models, emit_partner_workflow, auth_*,
+free_memory, update_comfyui, switch_comfyui_version` — hides 9 of the 39:
+
+- `partner_generate`, `partner_model_schema` (via `partner_*`), plus
+  `list_partner_models` and `emit_partner_workflow` named explicitly — the
+  glob misses both (neither starts with `partner_`); paid hosted infra;
+  credits are never spent without asking.
+- `auth_status`, `auth_login` (`auth_*`) — account management.
+- `free_memory` — the guard owns VRAM; a manual free fights it.
+- `update_comfyui`, `switch_comfyui_version` — install maintenance; the
+  agent asks the user instead (user decision).
+
+Kept visible (30): the render trio, `job`, `get_logs`, `fetch_outputs`,
+`system_stats`, `server_info`, the lifecycle trio, the workflow-surgery
+quintet (`validate_workflow`, `list_workflow_slots`, `set_workflow_slot`,
+`list_workflow_notes`, `vary_workflow`), the template trio, the deps/models
+septet (`workflow_deps`, `nodes`, `node_dependencies`, `install_node`,
+`search_models`, `download_model`, `download`), `upload_file`, and the
+comfy-cli meta-tools `discover`, `which`, `project` (user decision: kept as
+read-only diagnostics).
 
 Design: the plugin owns the curated list as a **settings key**
 (`comfy_mcp_exclude`, default e.g. `partner_*` — paid credit tools never

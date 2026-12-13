@@ -61,12 +61,17 @@ DEFAULT_BRIEF_ENABLED = True
 # Hermes providers whose model runs on this machine's GPU: a session on one
 # of these is a "local brain" for the briefing (D7).
 DEFAULT_LOCAL_PROVIDERS = ("llama-swap",)
-# The MCP server this profile's ComfyUI tools come from, and the tools the
-# plugin hides by default (D6: paid partner infra must never be visible
-# without explicit consent — "partner_*" also covers the schema/discovery
-# variants without naming them one by one).
+# The MCP server this profile's ComfyUI tools come from, and the curated
+# toolset (D6): paid partner infra — the partner_* glob catches
+# partner_generate/partner_model_schema but NOT list_partner_models nor
+# emit_partner_workflow (both are named explicitly) — account auth, the
+# manual VRAM free (the guard owns it), and install maintenance (the user's
+# discipline — the agent asks, never does).
 DEFAULT_MCP_SERVER = "comfy-mcp"
-DEFAULT_MCP_EXCLUDE = "partner_*"
+DEFAULT_MCP_EXCLUDE = (
+    "partner_*, list_partner_models, emit_partner_workflow, auth_*, "
+    "free_memory, update_comfyui, switch_comfyui_version"
+)
 
 
 def parse_list(value: Any, fallback: tuple[str, ...] = ()) -> tuple[str, ...]:

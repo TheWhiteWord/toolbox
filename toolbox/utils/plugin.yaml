@@ -132,5 +132,5 @@ config_schema:
     description: "The MCP server name whose toolset this plugin curates. Empty disables the curation."
   comfy_mcp_exclude:
     type: str
-    default: "partner_*"
-    description: "Comma-separated tool names or fnmatch patterns hidden from the agent (written into the profile's MCP config, repaired at session start). partner_* hides the paid hosted tools. Empty hands the filter back to whoever edited it — nothing is ever removed."
+    default: "partner_*, list_partner_models, emit_partner_workflow, auth_*, free_memory, update_comfyui, switch_comfyui_version"
+    description: "Comma-separated tool names or fnmatch patterns hidden from the agent (written into the profile's MCP config, repaired at session start): the paid hosted tools, account auth, the manual VRAM free (the guard owns it) and install maintenance (ask the user instead). Empty hands the filter back to whoever edited it — nothing is ever removed."
