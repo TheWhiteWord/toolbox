@@ -133,6 +133,45 @@ annotation. Whether to extend the transform to dict results (e.g. add a
 key instead of replacing the payload) is a design decision pending user
 input.
 
+## Step 4 field bugs (found live by the graphic agent, fixed same night)
+
+Two bugs the unit suite could not see — both surfaced only when a real
+gateway session rendered while a local brain held the card:
+
+1. **v0.7.1 — `is_heavy` exact-matched tool names.** Live sessions call
+   the render tools registry-prefixed (`mcp__comfy_mcp__run_workflow`);
+   the exact match never classified them as heavy, so the guard was inert
+   on every real MCP render. Earlier "successes" went through the
+   terminal/script route (pattern-matched in the args) and hid the bug.
+   Fix: the heavy match also runs on the bare name after the last `__`.
+2. **v0.7.2 — the post-render free never fired in live dispatch.**
+   Hermes fires `transform_tool_result` BEFORE the executor's
+   `post_tool_call` on the registry/terminal paths, and the transform
+   owns (pops) the guard's per-call entry — so post found nothing and
+   `/free` was never posted. Symptom: render succeeds, ComfyUI keeps the
+   card, the brain dies on every reload ("upstream command exited
+   prematurely"). Fix: the free settles idempotently from whichever hook
+   reaches the entry first; a dict MCP result still settles the free
+   even though it returns no annotation; blocked calls are marked
+   owed=False.
+
+Final verified cycle (2026-12-14 00:13, graphic desktop session, local
+brain qwen-35B resident): unload inside the render call (14.77 GB free) →
+models load, render runs → ComfyUI freed seconds after completion → brain
+reloads → session continues (vision QA alongside the reloaded brain). No
+provider errors.
+
+Deployment rules learned (also for the plugin README, Step 5):
+- A plugin install/update reaches only agent processes BORN after it —
+  long-running gateways/desktop apps keep the plugin set they started
+  with; restart `hermes-gateway.service` (and any live app) after an
+  install/update.
+- Every Hermes home that runs the plugin needs its own copy and its own
+  `hermes utils` apply (default home AND graphic profile both verified);
+  the MCP exclude filter is per-profile config.
+- The stale `swap-audio` entry in graphic's `plugins.enabled` is inert
+  (no such plugin installed anywhere); harmless to leave, cleaner to
+  remove.
 
 ## Step 5 — Closeout
 
