@@ -5,6 +5,10 @@ version: 1.2.0
 author: graphic
 license: MIT
 category: graphic
+metadata:
+  hermes:
+    tags: [prompt, engineering, CLIP]
+    related_skills: ["comfyui-core", "comfyui-image-generation", "comfyui-workflow-learning"]
 ---
 
 # Project-driven image generation (brand / series playbook)

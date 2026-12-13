@@ -4,7 +4,11 @@ description: Use the comfy-mcp control plane to find, manage, and run ComfyUI wo
 version: 3.3.0
 author: graphic
 license: MIT
-category: creative
+category: graphic
+metadata:
+  hermes:
+    tags: [image, video, generation, comfyui]
+    related_skills: ["comfyui-workflow-learning", "comfyui-core", "comfyui-image-generation","project-image-generation"]
 ---
 
 # comfyui-image-generation (comfy-mcp operator guide)

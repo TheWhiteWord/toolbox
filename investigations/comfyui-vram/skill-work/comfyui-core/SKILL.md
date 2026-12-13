@@ -1,10 +1,14 @@
 ---
 name: comfyui-core
 description: ComfyUI graph knowledge — workflow JSON format, data types, standard pipeline patterns, core node catalog, KSampler defaults, model sourcing. The executor's reference when building or reading graphs; running pipelines on this rig is the comfyui-image-generation skill.
-version: 1.0.0
-author: graphic (ported and adapted from artokun/comfyui-mcp `comfyui-core`, MIT)
+version: 0.1.0
+author: graphic
 license: MIT
-category: creative
+category: graphic
+metadata:
+  hermes:
+    tags: [graph, workflow, data-types]
+    related_skills: ["comfyui-image-generation", "comfyui-troubleshooting"]
 ---
 
 # ComfyUI Core Knowledge (graph reference)
@@ -172,7 +176,7 @@ specialized LoRAs. When `CIVITAI_API_TOKEN` is in the environment:
 |-----------|----------|
 | `references/common-nodes.md` | Inputs, outputs and defaults of every core node (loaders, encoders, latent ops, samplers, image ops, ControlNet, conditioning) |
 
-## Provenance
+## Related skills
 
 Ported from `artokun/comfyui-mcp` `plugin/skills/comfyui-core` (MIT). The
 original's MCP tool guide, async execution pattern and queue/restart semantics
