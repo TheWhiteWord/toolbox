@@ -26,6 +26,8 @@ correction that produced a lesson.
 - **Tool schema quirks / empirical behaviors** → `comfy-mcp-reference.md`.
 - **Project-method lessons** → the `project-image-generation` skill (its own
   maintenance rules apply there).
+- **Generic graph/format knowledge lessons** → the `comfyui-core` skill (node
+  catalog, pipeline patterns, KSampler defaults) — keep them tool-free.
 
 Write the lesson in its home immediately, and remove any stale statement it
 invalidates — a lesson filed in two places rots in one of them.

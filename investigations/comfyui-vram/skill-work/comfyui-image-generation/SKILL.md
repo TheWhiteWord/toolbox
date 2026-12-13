@@ -68,7 +68,9 @@ managed/distributed from here alone — never copied into the vault or into skil
 Authoring, promotion and workflow-embedded knowledge (MarkdownNote recipes,
 per-workflow quirks) are a task, not every-use reading: the full protocol lives in
 `references/workflow-management.md` §7. Project/branded-series method is its own
-skill (`project-image-generation`).
+skill (`project-image-generation`); model-agnostic graph knowledge (workflow JSON,
+data types, pipeline patterns, core node catalog, KSampler defaults, model
+sourcing) is the `comfyui-core` skill — load it when building or reading graphs.
 
 ## Guardrails
 
@@ -131,6 +133,7 @@ Project/branded-series method (playbook method, pipeline registry): the
 
 - "Generate a Krea 2 image" → locate `BASE/IMAGE/KREA/*`, read its notes, `set_workflow_slot(prompt)`, run.
 - "Build a new pipeline" → author in WORKSPACE per `workflow-management.md` §7, validate, promote, register in `project-image-generation`'s `references/pipeline-registry.md`.
+- "Read / hand-edit a graph's JSON" → the `comfyui-core` skill (format, data types, node catalog) + `nodes` for live schemas.
 - "Branded series / project covers" → the `project-image-generation` skill.
 - "Krea 2 looks wrong" → `references/models/krea2-generation.md` (model behavior) + the workflow's notes.
 - "Install a node / download a model" → confirm with user first, then `install_node`/`download_model`.
