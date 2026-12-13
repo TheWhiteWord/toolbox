@@ -46,8 +46,59 @@ DEFAULT_CMD_TOOLS = ("terminal", "execute_code")
 # The persistent embedding model is NOT spared (reloads in ~1 s; see
 # oom-guard.md) — extend this tuple via settings if that ever matters more.
 DEFAULT_SPARE_MODELS = ("pocket_tts", "qwen3_asr")
-DEFAULT_UNLOAD_TIMEOUT = 30.0
+# Patience ceiling for the post-unload poll. Real settles take under a
+# second (per-id unload is ~50 ms); the ceiling only matters for a wedged
+# child. It stays under Hermes' 30 s hook budget so a wedged model trips the
+# guard's own fail-open first, not the fail-closed hook timeout.
+DEFAULT_UNLOAD_TIMEOUT = 25.0
 POLL_INTERVAL = 0.2
+
+# Guard behaviour defaults (plugin.yaml mirrors these; a test pins the two).
+DEFAULT_GUARD_ENABLED = True
+DEFAULT_FREE_AFTER = True
+DEFAULT_KEEP_LLM = False
+DEFAULT_BRIEF_ENABLED = True
+# Hermes providers whose model runs on this machine's GPU: a session on one
+# of these is a "local brain" for the briefing (D7).
+DEFAULT_LOCAL_PROVIDERS = ("llama-swap",)
+# The MCP server this profile's ComfyUI tools come from, and the tools the
+# plugin hides by default (D6: paid partner infra must never be visible
+# without explicit consent — "partner_*" also covers the schema/discovery
+# variants without naming them one by one).
+DEFAULT_MCP_SERVER = "comfy-mcp"
+DEFAULT_MCP_EXCLUDE = "partner_*"
+
+
+def parse_list(value: Any, fallback: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """A comma-separated settings string, or an already-sequence, to a tuple.
+
+    Empty items drop; an all-empty value yields the empty tuple so callers
+    can treat it as "unset". Never raises.
+    """
+    if value is None:
+        return fallback
+    if isinstance(value, str):
+        items = value.split(",")
+    else:
+        try:
+            items = list(value)
+        except Exception:  # noqa: BLE001 - settings must never crash a hook
+            return fallback
+    out = []
+    for item in items:
+        text = str(item or "").strip()
+        if text:
+            out.append(text)
+    return tuple(out)
+
+
+def parse_timeout(value: Any, fallback: float = DEFAULT_UNLOAD_TIMEOUT) -> float:
+    """A positive float from a settings string. Never raises."""
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return fallback
+    return number if number > 0 else fallback
 
 
 def swap_base_url(configured: str = "") -> str:
@@ -211,3 +262,157 @@ def is_heavy(tool_name: str, args: Any,
         except Exception:  # noqa: BLE001 - an object whose repr raises
             return False
     return any(p and p in text for p in script_patterns)
+
+
+def is_local(provider: str,
+             local_providers: tuple[str, ...] = DEFAULT_LOCAL_PROVIDERS) -> bool:
+    """True when *provider* is one whose model runs on this machine's GPU."""
+    name = str(provider or "").strip().lower()
+    return name in {str(p or "").strip().lower() for p in local_providers}
+
+
+# The session briefing (D7 layer 1): what a local-brain agent must know about
+# the shared card. Facts only — the guard itself needs no cooperation.
+LOCAL_BRIEF = (
+    "You are running on a LOCAL model (llama-swap) that shares one GPU with "
+    "ComfyUI. Three consequences:\n"
+    "1. Renders run synchronously (wait=True): there is no 'while it "
+    "renders' — your turn waits inside the tool call and the finished outputs "
+    "arrive in the result.\n"
+    "2. VRAM between you and ComfyUI is managed FOR YOU (local models unload "
+    "before a render, ComfyUI memory frees after). Never call free_memory and "
+    "never unload models yourself.\n"
+    "3. Short delays around renders are model reloads, not errors. "
+    "Monitoring and inspection tools use no VRAM and are always available."
+)
+
+_STATE_LIMIT = 32
+
+
+class Guard:
+    """The VRAM guard's per-process hook handlers. Hermes-free and testable.
+
+    The plugin layer registers the methods as ``pre_tool_call`` /
+    ``post_tool_call`` / ``transform_tool_result`` callbacks; Hermes passes
+    the payload kwargs, and anything undeclared lands in the catch-all.
+    Every method never raises and degrades to "do nothing".
+
+    State is one entry per heavy call — the pre-report — keyed the same way
+    by post and transform, so the free and the annotation belong to the
+    exact call that unloaded. A call that found nothing to unload (cloud
+    brain, CPU-only complements) leaves no entry: no free owed, nothing to
+    say (D4).
+    """
+
+    def __init__(self, *, swap_base: str, comfy_base: str,
+                 heavy_tools: tuple[str, ...] = DEFAULT_HEAVY_TOOLS,
+                 script_patterns: tuple[str, ...] = DEFAULT_SCRIPT_PATTERNS,
+                 cmd_tools: tuple[str, ...] = DEFAULT_CMD_TOOLS,
+                 spare_models: tuple[str, ...] = DEFAULT_SPARE_MODELS,
+                 unload_timeout_s: float = DEFAULT_UNLOAD_TIMEOUT,
+                 keep_llm: bool = DEFAULT_KEEP_LLM,
+                 free_after: bool = DEFAULT_FREE_AFTER):
+        self.swap_base = swap_base
+        self.comfy_base = comfy_base
+        self.heavy_tools = tuple(heavy_tools)
+        self.script_patterns = tuple(script_patterns)
+        self.cmd_tools = tuple(cmd_tools)
+        self.spare_models = tuple(spare_models)
+        self.unload_timeout_s = unload_timeout_s
+        self.keep_llm = keep_llm
+        self.free_after = free_after
+        self._state: dict[str, dict[str, Any]] = {}
+
+    def _key(self, tool_call_id: str, turn_id: str, tool_name: str) -> str:
+        return str(tool_call_id or "") or f"{turn_id or ''}:{tool_name or ''}"
+
+    def _remember(self, key: str, entry: dict[str, Any]) -> None:
+        self._state[key] = entry
+        while len(self._state) > _STATE_LIMIT:
+            self._state.pop(next(iter(self._state)), None)
+
+    def pre_tool_call(self, tool_name: str = "", args: Any = None,
+                      tool_call_id: str = "", turn_id: str = "",
+                      **_kw) -> Optional[dict[str, Any]]:
+        """Heavy call starting: unload VRAM holders; force synchronous waits.
+
+        Returns a ``modify`` directive only when ``wait=False`` had to be
+        rewritten to ``wait=True`` — which happens only when something was
+        actually unloaded, i.e. on a local brain (D7 layer 3: transparent,
+        never silent — the result annotation reports it).
+        """
+        try:
+            if not is_heavy(tool_name, args, self.heavy_tools,
+                            self.script_patterns, self.cmd_tools):
+                return None
+            report = None if self.keep_llm else prepare(
+                self.swap_base, self.spare_models, self.unload_timeout_s)
+            if report is None:
+                return None  # cloud / idle / swap down: nothing to manage
+            forced = isinstance(args, dict) and args.get("wait") is False
+            self._remember(self._key(tool_call_id, turn_id, tool_name),
+                           {"report": report, "forced_wait": forced, "freed": None})
+            if forced:
+                return {"action": "modify", "args": {"wait": True}}
+            return None
+        except Exception:  # noqa: BLE001 - a hook must never break a tool call
+            return None
+
+    def post_tool_call(self, tool_name: str = "", tool_call_id: str = "",
+                       turn_id: str = "", status: str = None,
+                       **_kw) -> None:
+        """Heavy call over: free ComfyUI when the pre-step unloaded something.
+
+        A blocked call never dispatched, so it loaded nothing to free.
+        Never raises; a failed free is reported through the annotation.
+        """
+        try:
+            entry = self._state.get(self._key(tool_call_id, turn_id, tool_name))
+            if not entry:
+                return
+            if (self.free_after and status != "blocked"
+                    and entry["report"].get("requested")):
+                entry["freed"] = free(self.comfy_base)
+        except Exception:  # noqa: BLE001 - observer hooks stay silent
+            return
+
+    def transform_tool_result(self, tool_name: str = "", result: Any = None,
+                              tool_call_id: str = "", turn_id: str = "",
+                              **_kw) -> Optional[str]:
+        """Append the guard's one-line report to a heavy call's result.
+
+        The first string return wins in Hermes, so this only speaks for the
+        calls it managed (an entry in state); anything else returns None and
+        the result passes through untouched.
+        """
+        try:
+            key = self._key(tool_call_id, turn_id, tool_name)
+            entry = self._state.pop(key, None)
+            if not entry or not isinstance(result, str):
+                return None
+            line = self._annotate(entry)
+            return f"{result}\n\n{line}" if line else None
+        except Exception:  # noqa: BLE001 - fail-open: return the original
+            return None
+
+    def _annotate(self, entry: dict[str, Any]) -> Optional[str]:
+        report = entry.get("report") or {}
+        parts: list[str] = []
+        unloaded = report.get("requested") or []
+        if unloaded:
+            note = "vram-guard: unloaded " + ", ".join(unloaded) + \
+                   " from llama-swap before this job"
+            if report.get("remaining"):
+                note += " (still up: " + ", ".join(report["remaining"]) + ")"
+            parts.append(note)
+        if entry.get("forced_wait"):
+            parts.append("wait=False was rewritten to wait=True: on a local "
+                         "GPU the render must stay synchronous")
+        freed = entry.get("freed")
+        if freed is True:
+            parts.append("ComfyUI VRAM freed after the job; your next reply "
+                         "may pay a short model reload")
+        elif freed is False:
+            parts.append("ComfyUI VRAM free failed (server unreachable?) — "
+                         "mention it if local models misbehave next")
+        return "[toolbox-utils: " + "; ".join(parts) + "]" if parts else None

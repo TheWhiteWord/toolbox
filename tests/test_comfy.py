@@ -316,7 +316,240 @@ def test_defaults_match_the_decided_design():
     assert comfy.DEFAULT_SPARE_MODELS == ("pocket_tts", "qwen3_asr")
     assert comfy.DEFAULT_SCRIPT_PATTERNS == ("run_workflow.py", "run_batch.py")
     assert comfy.DEFAULT_CMD_TOOLS == ("terminal", "execute_code")
-    assert comfy.DEFAULT_UNLOAD_TIMEOUT == 30.0
+    assert comfy.DEFAULT_UNLOAD_TIMEOUT == 25.0  # under the 30 s hook budget
+    assert comfy.DEFAULT_MCP_EXCLUDE == "partner_*"
+    assert comfy.DEFAULT_MCP_SERVER == "comfy-mcp"
+    assert comfy.DEFAULT_GUARD_ENABLED is True
+    assert comfy.DEFAULT_FREE_AFTER is True
+    assert comfy.DEFAULT_KEEP_LLM is False
+    assert comfy.DEFAULT_BRIEF_ENABLED is True
+
+
+# --- settings parsers -----------------------------------------------------------
+
+def test_parse_list_takes_strings_sequences_or_nothing():
+    assert comfy.parse_list("a, b ,c") == ("a", "b", "c")
+    assert comfy.parse_list(["x", " y "]) == ("x", "y")
+    assert comfy.parse_list("") == ()
+    assert comfy.parse_list(" , ,") == ()
+    assert comfy.parse_list(None, ("fallback",)) == ("fallback",)  # None keeps the caller default
+    assert comfy.parse_list(42, ("fb",)) == ("fb",)  # unparseable -> fallback
+
+
+def test_parse_timeout_is_a_positive_float_or_the_fallback():
+    assert comfy.parse_timeout("25") == 25.0
+    assert comfy.parse_timeout(" 8.5 ") == 8.5
+    assert comfy.parse_timeout(30) == 30.0
+    assert comfy.parse_timeout("soon") == comfy.DEFAULT_UNLOAD_TIMEOUT
+    assert comfy.parse_timeout(None) == comfy.DEFAULT_UNLOAD_TIMEOUT
+    assert comfy.parse_timeout("-1") == comfy.DEFAULT_UNLOAD_TIMEOUT
+    assert comfy.parse_timeout("0") == comfy.DEFAULT_UNLOAD_TIMEOUT
+
+
+def test_is_local_matches_provider_names_case_insensitively():
+    assert comfy.is_local("llama-swap") is True
+    assert comfy.is_local(" Llama-Swap ") is True
+    assert comfy.is_local("nous") is False
+    assert comfy.is_local("") is False
+    assert comfy.is_local("swap", local_providers=("swap",)) is True
+    assert "synchronously" in comfy.LOCAL_BRIEF  # the briefing says the essentials
+    assert "free_memory" in comfy.LOCAL_BRIEF
+
+
+# --- Guard: the hook handlers, end to end -----------------------------------------
+
+def _plane(running_fn, freed_ok=True):
+    """A stubbed swap+comfy plane; records every request it saw."""
+    seen: list[str] = []
+
+    def handler(req, timeout):
+        url = req.full_url
+        seen.append(url)
+        if url.endswith("/running"):
+            return _Resp(json.dumps({"running": [
+                {"model": m, "state": "ready"} for m in running_fn()]}).encode())
+        if "/api/models/unload/" in url:
+            return _Resp(b"OK")
+        if url.endswith("/free"):
+            if not freed_ok:
+                raise _Unreachable("comfy down")
+            return _Resp(b'{"msg": "ok"}')
+        raise AssertionError(f"unexpected call: {url}")
+
+    return handler, seen
+
+
+def test_guard_local_brain_cycle_unloads_frees_and_annotates():
+    running = ["qwen-27B-Q2", "pocket_tts"]
+    handler, seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy",
+                        unload_timeout_s=5)
+    with _stub_urlopen(handler2):
+        directive = guard.pre_tool_call(
+            tool_name="run_workflow", args={"workflow_path": "x.json"},
+            tool_call_id="c1", turn_id="t1")
+        assert directive is None  # wait was absent; nothing to rewrite
+        guard.post_tool_call(tool_name="run_workflow", tool_call_id="c1",
+                             turn_id="t1", status="ok")
+        out = guard.transform_tool_result(
+            tool_name="run_workflow", result='{"status": "success"}',
+            tool_call_id="c1", turn_id="t1")
+    assert "vram-guard: unloaded qwen-27B-Q2 from llama-swap" in out
+    assert "ComfyUI VRAM freed after the job" in out
+    assert out.startswith('{"status": "success"}')  # original result preserved
+    assert "pocket_tts" not in out  # spared models are not mentioned as unloaded
+    assert any(u.endswith("/free") for u in seen)
+
+
+def test_guard_cloud_brain_is_fully_silent():
+    handler, seen = _plane(lambda: ["pocket_tts"])  # CPU complements only
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(handler):
+        assert guard.pre_tool_call(tool_name="generate_image",
+                                   args={"prompt": "cat"},
+                                   tool_call_id="c1") is None
+        guard.post_tool_call(tool_name="generate_image", tool_call_id="c1")
+        out = guard.transform_tool_result(tool_name="generate_image",
+                                         result="ok", tool_call_id="c1")
+    assert out is None
+    assert not any("/free" in u or "/unload" in u for u in seen)
+
+
+def test_guard_forces_wait_false_synchronous_and_says_so():
+    running = ["qwen-27B-Q2"]
+    handler, seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(handler2):
+        directive = guard.pre_tool_call(tool_name="run_workflow",
+                                        args={"wait": False},
+                                        tool_call_id="c9")
+        assert directive == {"action": "modify", "args": {"wait": True}}
+        guard.post_tool_call(tool_name="run_workflow", tool_call_id="c9")
+        out = guard.transform_tool_result(tool_name="run_workflow",
+                                         result="done", tool_call_id="c9")
+    assert "wait=False was rewritten to wait=True" in out
+
+
+def test_guard_wait_false_passes_through_when_nothing_was_unloaded():
+    """Cloud brain: async submit is harmless, so it is not rewritten."""
+    handler, _seen = _plane(lambda: [])
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(handler):
+        assert guard.pre_tool_call(tool_name="run_workflow",
+                                   args={"wait": False},
+                                   tool_call_id="c1") is None
+
+
+def test_guard_blocked_call_never_frees():
+    running = ["qwen-27B-Q2"]
+    handler, seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(handler2):
+        guard.pre_tool_call(tool_name="run_template", args={}, tool_call_id="c1")
+        guard.post_tool_call(tool_name="run_template", tool_call_id="c1",
+                             status="blocked")
+        out = guard.transform_tool_result(tool_name="run_template",
+                                         result="blocked by policy",
+                                         tool_call_id="c1")
+    assert not any(u.endswith("/free") for u in seen)
+    assert "freed" not in out  # annotation says unload only
+
+
+def test_guard_reports_a_failed_free():
+    running = ["qwen-27B-Q2"]
+    handler, _seen = _plane(lambda: running, freed_ok=False)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(handler2):
+        guard.pre_tool_call(tool_name="run_workflow", args={}, tool_call_id="c1")
+        guard.post_tool_call(tool_name="run_workflow", tool_call_id="c1")
+        out = guard.transform_tool_result(tool_name="run_workflow",
+                                         result="done", tool_call_id="c1")
+    assert "ComfyUI VRAM free failed" in out
+
+
+def test_guard_keep_llm_disables_the_unload_and_everything_downstream():
+    handler, seen = _plane(lambda: ["qwen-27B-Q2"])
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy",
+                        keep_llm=True)
+    with _stub_urlopen(handler):
+        assert guard.pre_tool_call(tool_name="run_workflow",
+                                   args={"wait": False},
+                                   tool_call_id="c1") is None
+        guard.post_tool_call(tool_name="run_workflow", tool_call_id="c1")
+        assert guard.transform_tool_result(tool_name="run_workflow",
+                                           result="done",
+                                           tool_call_id="c1") is None
+    assert not any("/unload" in u or u.endswith("/free") for u in seen)
+
+
+def test_guard_state_is_bounded_and_keyed_per_call():
+    handler, _seen = _plane(lambda: ["qwen-27B-Q2"])
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy",
+                        unload_timeout_s=0.0)
+    with _stub_urlopen(handler):
+        for i in range(40):
+            guard.pre_tool_call(tool_name="run_workflow", args={},
+                                tool_call_id=f"c{i}")
+    assert len(guard._state) == comfy._STATE_LIMIT  # noqa: SLF001 - the bound is the contract
+
+
+def test_guard_never_raises_on_any_input():
+    def dead(req, t):
+        raise _Unreachable("plane gone")
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(dead):
+        assert guard.pre_tool_call(tool_name="run_workflow", args=None) is None
+        guard.post_tool_call(tool_name="run_workflow", args=None, status="ok")
+        assert guard.transform_tool_result(tool_name="run_workflow",
+                                            result=None) is None
+    assert guard.pre_tool_call(tool_name="terminal", args="not-a-dict") is None
+    assert guard.pre_tool_call() is None  # no kwargs at all
+
+
+def test_guard_annotates_only_string_results():
+    """Non-string results pass through untouched (the hook contract is
+    'first string return wins' — mangling a dict result would corrupt it)."""
+    running = ["qwen-27B-Q2"]
+    handler, _seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-27B-Q2")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy")
+    with _stub_urlopen(handler2):
+        guard.pre_tool_call(tool_name="run_workflow", args={}, tool_call_id="c1")
+        guard.post_tool_call(tool_name="run_workflow", tool_call_id="c1")
+        out = guard.transform_tool_result(tool_name="run_workflow",
+                                         result={"outputs": []},
+                                         tool_call_id="c1")
+    assert out is None  # the dict was not stringified into an annotation
 
 
 if __name__ == "__main__":

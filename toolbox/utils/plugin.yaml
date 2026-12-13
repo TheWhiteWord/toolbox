@@ -1,7 +1,7 @@
 manifest_version: 2
 name: toolbox-utils
-version: 0.5.1
-description: "Local TTS (pocket_tts on CPU, qwen3_tts on GPU) and STT (qwen3_asr) for Hermes itself, served by llama-swap's audio models. Registers providers, not agent tools: select them with tts.provider / stt.provider. No API key; swap must be running."
+version: 0.6.0
+description: "Local TTS/STT for Hermes itself (pocket_tts, qwen3_tts, qwen3_asr on llama-swap) plus the ComfyUI VRAM guard: unload local models before a render, free ComfyUI after, curate its MCP toolset. Registers providers and hooks, not agent tools. No API key; swap must be running for audio."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
 tags:
@@ -9,9 +9,15 @@ tags:
   - tts
   - stt
   - backend
+  - comfyui
+  - vram
 kind: backend
 provides_hooks:
   - on_session_start
+  - pre_tool_call
+  - post_tool_call
+  - transform_tool_result
+  - pre_llm_call
 config_schema:
   base_url:
     type: str
@@ -72,3 +78,59 @@ config_schema:
     choices:
       - qwen3_asr
     description: "Transcription model. Run `hermes utils` to write it into stt.provider."
+  comfy_guard_enabled:
+    type: bool
+    default: true
+    description: "The VRAM guard: before a ComfyUI render, unload the models llama-swap holds on the GPU; after it, free ComfyUI so a local brain can come back. A cloud brain or an idle swap never triggers it, so cloud renders stay hot."
+  comfy_swap_base_url:
+    type: str
+    default: ""
+    description: "llama-swap base URL for the guard. Empty follows comfy_base_url's env names, SWAP_BASE_URL, then loopback :8080."
+  comfy_base_url:
+    type: str
+    default: ""
+    description: "ComfyUI base URL for the guard. Empty uses COMFY_BASE_URL, then COMFYUI_URL, then loopback :8188."
+  comfy_heavy_tools:
+    type: str
+    default: "run_workflow,generate_image,run_template"
+    description: "Comma-separated comfy-mcp tool names that load models on the local GPU and trigger the guard."
+  comfy_script_patterns:
+    type: str
+    default: "run_workflow.py,run_batch.py"
+    description: "Comma-separated script names whose launch from a command tool counts as a render (the guard wraps the whole call)."
+  comfy_cmd_tools:
+    type: str
+    default: "terminal,execute_code"
+    description: "Comma-separated tools whose arguments are scanned for a render script. Other tools never trigger the guard, even when they mention one."
+  comfy_spare_models:
+    type: str
+    default: "pocket_tts,qwen3_asr"
+    description: "Comma-separated llama-swap ids never unloaded: CPU models hold RAM, not VRAM. Add embedding here if a cloud brain's follow-up render speed matters more than its ~1 s reload."
+  comfy_unload_timeout_s:
+    type: str
+    default: "25"
+    description: "Seconds to wait for unloaded models to settle before proceeding anyway (fail-open). Keep under Hermes' 30 s hook budget."
+  comfy_keep_llm:
+    type: bool
+    default: false
+    description: "Opt-out of the pre-render unload only (the post-render free stays). The local brain then shares the card with the render; only for known-light workflows."
+  comfy_free_after:
+    type: bool
+    default: true
+    description: "Free ComfyUI's models and VRAM after a guarded render, so local models can reload. Off leaves ComfyUI hot between renders (cloud brains)."
+  comfy_brief_enabled:
+    type: bool
+    default: true
+    description: "Inject a one-time briefing at the session's first model call when the brain runs locally (llama-swap): synchronous renders, VRAM handled for you, reload delays are normal."
+  comfy_local_providers:
+    type: str
+    default: "llama-swap"
+    description: "Comma-separated Hermes provider names that mean the brain runs on this machine's GPU (the local-mode briefing)."
+  comfy_mcp_server:
+    type: str
+    default: "comfy-mcp"
+    description: "The MCP server name whose toolset this plugin curates. Empty disables the curation."
+  comfy_mcp_exclude:
+    type: str
+    default: "partner_*"
+    description: "Comma-separated tool names or fnmatch patterns hidden from the agent (written into the profile's MCP config, repaired at session start). partner_* hides the paid hosted tools. Empty hands the filter back to whoever edited it — nothing is ever removed."

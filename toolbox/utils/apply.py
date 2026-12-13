@@ -1,4 +1,5 @@
-"""Push this plugin's chosen models into Hermes' own ``tts``/``stt`` config.
+"""Push this plugin's chosen models into Hermes' own ``tts``/``stt`` config,
+and curate the comfy-mcp toolset through its ``tools.exclude`` filter.
 
 Why a command rather than an automatic write: the native picker offers only a
 provider it can select, so switching away from a swap model can strand you —
@@ -20,9 +21,12 @@ from .models import STT_MODELS, TTS_MODELS, tts_voice_key
 def desired(settings: dict[str, Any]) -> dict[str, Any]:
     """Core config paths this plugin wants, from its own settings.
 
-    Only what it owns: the chosen models, and a voice only when one was set
-    explicitly. An empty or unrecognised choice is skipped, so a stale value
-    can never blank a working config.
+    Only what it owns: the chosen models, a voice only when one was set
+    explicitly, and the comfy-mcp tool filter only when a server and at
+    least one exclusion are configured. An empty or unrecognised choice is
+    skipped, so a stale value can never blank a working config — and an
+    emptied ``comfy_mcp_exclude`` never removes a filter the user curated
+    by hand.
     """
     out: dict[str, Any] = {}
     tts_model = str(settings.get("tts_model") or "").strip()
@@ -34,7 +38,23 @@ def desired(settings: dict[str, Any]) -> dict[str, Any]:
     stt_model = str(settings.get("stt_model") or "").strip()
     if stt_model in STT_MODELS:
         out["stt.provider"] = stt_model
+    out.update(comfy_filter(settings))
     return out
+
+
+def comfy_filter(settings: dict[str, Any]) -> dict[str, Any]:
+    """The ``mcp_servers.<server>.tools.exclude`` write, or {} when unset.
+
+    Patterns keep their fnmatch spelling verbatim (``partner_*`` covers every
+    partner variant). An empty server or an emptied exclude list means "the
+    plugin does not own this filter" — the existing value, if any, stands.
+    """
+    server = str(settings.get("comfy_mcp_server") or "").strip()
+    raw = str(settings.get("comfy_mcp_exclude") or "")
+    patterns = [p.strip() for p in raw.split(",") if p.strip()]
+    if not server or not patterns:
+        return {}
+    return {f"mcp_servers.{server}.tools.exclude": patterns}
 
 
 def _walk(cfg: dict, path: str) -> Any:
@@ -78,7 +98,8 @@ def run(settings: dict[str, Any], *,
     """
     wanted = desired(settings)
     if not wanted:
-        return [], "nothing to apply: set tts_model or stt_model first"
+        return [], "nothing to apply: set tts_model or stt_model, or a " \
+                   "comfy_mcp_server with a comfy_mcp_exclude list"
 
     from hermes_cli.config import is_managed, load_config, save_config
 

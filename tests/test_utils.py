@@ -322,14 +322,66 @@ def test_enforce_model_is_on_and_matches_the_code_default():
     assert schema["enforce_model"]["default"] is DEFAULT_ENFORCE_MODEL
 
 
-def test_manifest_declares_the_session_hook_it_registers():
+def test_manifest_declares_every_hook_it_registers():
     """`validate` fails on a hook registered but not declared, and the probe
     only sees what register() does with the default settings — so with
-    `enforce_model` on, ``provides_hooks`` is mandatory."""
+    `enforce_model` and the guard on, every hook below is mandatory."""
     import yaml
 
     manifest = yaml.safe_load(MANIFEST.read_text())
-    assert manifest["provides_hooks"] == ["on_session_start"]
+    assert manifest["provides_hooks"] == [
+        "on_session_start", "pre_tool_call", "post_tool_call",
+        "transform_tool_result", "pre_llm_call"]
+
+
+def test_manifest_mirrors_the_comfy_defaults():
+    """The settings form shows schema defaults; the code falls back to its own
+    constants — a test keeps the two equal, as for the audio models."""
+    import yaml
+
+    from toolbox.utils import comfy
+
+    schema = yaml.safe_load(MANIFEST.read_text())["config_schema"]
+    pins = {
+        "comfy_guard_enabled": comfy.DEFAULT_GUARD_ENABLED,
+        "comfy_free_after": comfy.DEFAULT_FREE_AFTER,
+        "comfy_keep_llm": comfy.DEFAULT_KEEP_LLM,
+        "comfy_brief_enabled": comfy.DEFAULT_BRIEF_ENABLED,
+        "comfy_mcp_server": comfy.DEFAULT_MCP_SERVER,
+        "comfy_mcp_exclude": comfy.DEFAULT_MCP_EXCLUDE,
+        "comfy_heavy_tools": ",".join(comfy.DEFAULT_HEAVY_TOOLS),
+        "comfy_script_patterns": ",".join(comfy.DEFAULT_SCRIPT_PATTERNS),
+        "comfy_cmd_tools": ",".join(comfy.DEFAULT_CMD_TOOLS),
+        "comfy_spare_models": ",".join(comfy.DEFAULT_SPARE_MODELS),
+        "comfy_local_providers": ",".join(comfy.DEFAULT_LOCAL_PROVIDERS),
+        "comfy_unload_timeout_s": str(int(comfy.DEFAULT_UNLOAD_TIMEOUT)),
+    }
+    for key, value in pins.items():
+        assert schema[key]["default"] == value, key
+    # an empty default is what lets the env names take effect
+    assert schema["comfy_swap_base_url"]["default"] == ""
+    assert schema["comfy_base_url"]["default"] == ""
+
+
+def test_comfy_filter_owns_only_a_configured_list():
+    """D6: the filter write exists only when server and patterns are set, so
+    an emptied setting never removes what the user curated by hand."""
+    assert apply.comfy_filter({}) == {}
+    assert apply.comfy_filter({"comfy_mcp_server": "comfy-mcp"}) == {}
+    assert apply.comfy_filter({"comfy_mcp_exclude": "partner_*"}) == {}
+    assert apply.comfy_filter({"comfy_mcp_server": "comfy-mcp",
+                               "comfy_mcp_exclude": "partner_*"}) == {
+        "mcp_servers.comfy-mcp.tools.exclude": ["partner_*"]}
+    assert apply.comfy_filter({"comfy_mcp_server": "comfy-mcp",
+                               "comfy_mcp_exclude": " partner_generate , emit_partner_workflow "}) == {
+        "mcp_servers.comfy-mcp.tools.exclude":
+            ["partner_generate", "emit_partner_workflow"]}
+    # and it flows through desired() with the other owned paths
+    assert apply.desired({"tts_model": "pocket_tts",
+                          "comfy_mcp_server": "comfy-mcp",
+                          "comfy_mcp_exclude": "partner_*"}) == {
+        "tts.provider": "pocket_tts",
+        "mcp_servers.comfy-mcp.tools.exclude": ["partner_*"]}
 
 
 def test_manifest_declares_no_tools_and_a_safe_config_key():

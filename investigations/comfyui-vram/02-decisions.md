@@ -122,7 +122,7 @@ string → env var → loopback fallback:
 | `comfy_base_url` | `""` | ComfyUI base; empty → loopback `:8188` |
 | `comfy_heavy_tools` | `run_workflow,generate_image,run_template` | MCP tool names that trigger the guard |
 | `comfy_script_patterns` | `run_workflow.py,run_batch.py` | substrings that flag a terminal command as a render |
-| `comfy_unload_timeout_s` | `30` | max seconds to wait for models to unload (fail-open after) |
+| `comfy_unload_timeout_s` | `25` | max seconds to wait for models to unload (fail-open after); kept under Hermes' 30 s hook budget so a wedged model trips the guard's own fail-open first, not the fail-closed hook timeout |
 | `comfy_keep_llm` | `false` | opt-out: guard frees after, but never unloads the brain |
 | `comfy_free_after` | `true` | opt-out for the post-render free |
 | `comfy_spare_models` | `pocket_tts,qwen3_asr` | swap ids never unloaded (CPU models hold RAM, not VRAM) |

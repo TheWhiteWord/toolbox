@@ -1,36 +1,31 @@
 """toolbox-utils: capabilities that complement Hermes without exposing tools.
 
-Today that is llama-swap's audio: ``pocket_tts`` and ``qwen3_tts`` register as
-TTS providers, ``qwen3_asr`` as a transcription provider. Nothing here adds an
-agent tool — the agents keep using the built-in speech tools, and the surface
-is Hermes's own ``tts.provider`` / ``stt.provider``.
+Two domains, one plugin, kept modular: :func:`register_audio` and
+:func:`register_comfy` each own their settings and hooks, and ``register``
+only orchestrates.
 
-That is why this is a separate category from ``toolbox/audio``: installing
-audio tools and replacing the machine's voice are two different decisions, and
-Hermes toggles plugins per profile.
+**Audio** — llama-swap's audio models: ``pocket_tts`` and ``qwen3_tts``
+register as TTS providers, ``qwen3_asr`` as a transcription provider.
+Nothing here adds an agent tool — the agents keep using the built-in speech
+tools, and the surface is Hermes's own ``tts.provider`` / ``stt.provider``.
+``tts_model`` / ``stt_model`` are *intent*: they are written into Hermes'
+own config by ``hermes utils`` / ``/utils``, and by ``on_session_start``
+when ``enforce_model`` is on (the default). Nothing writes at load.
+
+**ComfyUI VRAM guard** — the machine's one GPU is shared between the local
+model server and ComfyUI renders. When a render tool is about to run,
+:mod:`comfy`'s ``Guard`` unloads whatever llama-swap is holding on the card
+first (CPU complements like ``pocket_tts`` are spared) and frees ComfyUI's
+memory after, so a local brain gets the card back; a cloud brain never
+triggers it. The guard also annotates the render's result with what it did,
+forces ``wait=False`` renders synchronous on a local brain, and injects a
+one-time mode briefing at the session's first LLM call. The plugin curates
+the comfy-mcp toolset through ``comfy_mcp_exclude`` (written into the
+profile's MCP config by the same apply as the audio intent, repaired at
+session start).
 
 Settings come from ``config_schema`` through ``ctx.get_config`` and are read
-once here, then injected into the providers, so no module global is touched at
-call time.
-
-    base_url            llama-swap   ("" -> env SWAP_BASE_URL /
-                                      SWAP_AUDIO_BASE_URL, then loopback)
-    tts_model           what Hermes should speak through, once applied
-    voice_<tts model>   that model's voice  ("" -> tts.<model>.voice, then the
-                                      model's default: eve / bella)
-    stt_model           what Hermes should transcribe through
-
-``tts_model`` / ``stt_model`` are *intent*: they are written into Hermes' own
-config by ``hermes utils`` / ``/utils``, and by ``on_session_start`` when
-``enforce_model`` is on (the default). Nothing writes at load. The native
-picker offers only a provider it can select, so once you switch away from a
-swap model the plugin's providers stop being offered — which is why the
-session-start re-assert exists at all.
-
-A voice set here wins over ``tts.<model>.voice``; leaving it empty keeps
-Hermes's own value authoritative, so the two never fight silently. The
-transcription language is core-only (``stt.<model>.language``) because no
-plugin setting duplicates it.
+once here, then injected, so no module global is touched at call time.
 """
 from __future__ import annotations
 
@@ -63,9 +58,14 @@ def _settings(get) -> dict:
     form displays.
     """
     from .models import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL, TTS_MODELS, tts_voice_key
+    from . import comfy as _comfy
 
     defaults = {"tts_model": DEFAULT_TTS_MODEL, "stt_model": DEFAULT_STT_MODEL}
     defaults.update({tts_voice_key(m): "" for m in TTS_MODELS})
+    defaults.update({
+        "comfy_mcp_server": _comfy.DEFAULT_MCP_SERVER,
+        "comfy_mcp_exclude": _comfy.DEFAULT_MCP_EXCLUDE,
+    })
     return {key: str(get(key, value) or "").strip() for key, value in defaults.items()}
 
 
@@ -74,11 +74,19 @@ def _cli_setup(parser) -> None:
                         help="Show what would change and write nothing")
 
 
-def _apply_once(get, dry: bool) -> tuple[list[str], bool]:
-    """Run the apply and describe it. ``(lines, ok)`` — shared by both surfaces."""
+def _apply_once(get, dry: bool, include_audio: bool = True) -> tuple[list[str], bool]:
+    """Run the apply and describe it. ``(lines, ok)`` — shared by all surfaces.
+
+    ``include_audio=False`` is the session hook with ``enforce_model`` off:
+    the audio intent stands down (Hermes' own config is authoritative), the
+    comfy-mcp filter still repairs itself.
+    """
     from . import apply
 
-    moved, error = apply.run(_settings(get), dry_run=dry)
+    settings = _settings(get)
+    if not include_audio:
+        settings = {**settings, "tts_model": "", "stt_model": ""}
+    moved, error = apply.run(settings, dry_run=dry)
     if error:
         return [f"toolbox-utils: {error}"], False
     if not moved:
@@ -108,33 +116,29 @@ def _command(raw_args: str, get) -> str:
 
 
 def _session_hook(get) -> None:
-    """``on_session_start``: put the models back when nothing else will.
+    """``on_session_start``: put the models back when nothing else will, and
+    repair the comfy-mcp tool filter when it drifted.
 
-    This is the only way the choice repairs itself, because Hermes fires no
-    hook on a settings save. ``enforce_model`` turns it off for a user who
-    wants Hermes' own config authoritative; hooks are fail-open, so this must
-    not raise.
+    This is the only way the choices repair themselves, because Hermes fires
+    no hook on a settings save. ``enforce_model`` off stands the audio part
+    down; the filter part stands down only when ``comfy_mcp_exclude`` is
+    empty. Hooks are fail-open, so this must not raise.
     """
+    include_audio = _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL))
     try:
-        lines, _ok = _apply_once(get, dry=False)
+        lines, _ok = _apply_once(get, dry=False, include_audio=include_audio)
     except Exception as exc:  # noqa: BLE001 - a hook must never break a session
-        logger.debug("toolbox-utils: could not re-assert the model choice: %s", exc)
+        logger.debug("toolbox-utils: could not re-assert the settings: %s", exc)
         return
     changed = [line.strip() for line in lines if line.strip().startswith("set ")]
     if changed:
         logger.info("toolbox-utils: re-asserted %s", "; ".join(changed))
 
 
-def register(ctx) -> None:
+def register_audio(ctx, get) -> None:
+    """The TTS/STT providers, the load-time warnings, the two apply surfaces."""
     from . import providers
     from .models import DEFAULT_STT_MODEL, STT_MODELS, TTS_MODELS, tts_voice_key
-
-    def get(key, default):
-        try:
-            value = ctx.get_config(key, default)
-        except Exception:  # noqa: BLE001 - config must not break registration
-            return default
-        return default if value is None else value
 
     base_url = str(get("base_url", "") or "").strip().rstrip("/") or default_base()
     # One voice setting per model: a static config_schema cannot make one
@@ -159,11 +163,6 @@ def register(ctx) -> None:
         else:
             ctx.register_tts_provider(provider)
 
-    if _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL)):
-        # On by default: these settings own tts.provider / stt.provider, and
-        # nothing else runs when the native picker points them elsewhere.
-        ctx.register_hook("on_session_start", lambda **_kw: _session_hook(get))
-
     ctx.register_command(
         "utils",
         handler=lambda raw_args: _command(raw_args, get),
@@ -182,3 +181,93 @@ def register(ctx) -> None:
             "provider after the native picker switched away."
         ),
     )
+
+
+def _comfy_settings(get) -> dict:
+    """The guard's resolved settings — typed, from the string settings store."""
+    from . import comfy
+
+    return {
+        "swap_base": comfy.swap_base_url(str(get("comfy_swap_base_url", "") or "")),
+        "comfy_base": comfy.comfy_base_url(str(get("comfy_base_url", "") or "")),
+        "heavy_tools": comfy.parse_list(
+            get("comfy_heavy_tools", ",".join(comfy.DEFAULT_HEAVY_TOOLS))),
+        "script_patterns": comfy.parse_list(
+            get("comfy_script_patterns", ",".join(comfy.DEFAULT_SCRIPT_PATTERNS))),
+        "cmd_tools": comfy.parse_list(
+            get("comfy_cmd_tools", ",".join(comfy.DEFAULT_CMD_TOOLS))),
+        "spare_models": comfy.parse_list(
+            get("comfy_spare_models", ",".join(comfy.DEFAULT_SPARE_MODELS))),
+        "unload_timeout_s": comfy.parse_timeout(get("comfy_unload_timeout_s", None)),
+        "keep_llm": _truthy(get("comfy_keep_llm", comfy.DEFAULT_KEEP_LLM)),
+        "free_after": _truthy(get("comfy_free_after", comfy.DEFAULT_FREE_AFTER)),
+        "local_providers": comfy.parse_list(
+            get("comfy_local_providers", ",".join(comfy.DEFAULT_LOCAL_PROVIDERS))),
+    }
+
+
+def register_comfy(ctx, get) -> None:
+    """The VRAM guard hooks, the mode briefing, nothing else.
+
+    The tool filter (D6) has no hook here: it shares the audio intent's
+    apply path, so the session hook repairs both.
+    """
+    from . import comfy
+
+    guard = _truthy(get("comfy_guard_enabled", comfy.DEFAULT_GUARD_ENABLED))
+    brief = _truthy(get("comfy_brief_enabled", comfy.DEFAULT_BRIEF_ENABLED))
+    if not guard and not brief:
+        return
+
+    settings = _comfy_settings(get)
+    if guard:
+        guard_obj = comfy.Guard(
+            swap_base=settings["swap_base"], comfy_base=settings["comfy_base"],
+            heavy_tools=settings["heavy_tools"],
+            script_patterns=settings["script_patterns"],
+            cmd_tools=settings["cmd_tools"],
+            spare_models=settings["spare_models"],
+            unload_timeout_s=settings["unload_timeout_s"],
+            keep_llm=settings["keep_llm"], free_after=settings["free_after"])
+        ctx.register_hook("pre_tool_call", guard_obj.pre_tool_call)
+        ctx.register_hook("post_tool_call", guard_obj.post_tool_call)
+        ctx.register_hook("transform_tool_result", guard_obj.transform_tool_result)
+
+    if brief:
+        local_providers = settings["local_providers"]
+
+        def _brief_hook(**kw):
+            """First LLM call of a session: the local-mode briefing (D7)."""
+            try:
+                if not kw.get("is_first_turn"):
+                    return None
+                from hermes_cli.config import load_config
+                cfg = load_config() or {}
+                provider = (cfg.get("model") or {}).get("provider") or ""
+                if comfy.is_local(provider, local_providers):
+                    return {"context": comfy.LOCAL_BRIEF}
+                return None
+            except Exception:  # noqa: BLE001 - a hook must never break a turn
+                return None
+
+        ctx.register_hook("pre_llm_call", _brief_hook)
+
+
+def register(ctx) -> None:
+    def get(key, default):
+        try:
+            value = ctx.get_config(key, default)
+        except Exception:  # noqa: BLE001 - config must not break registration
+            return default
+        return default if value is None else value
+
+    register_audio(ctx, get)
+    register_comfy(ctx, get)
+
+    # One session hook for both domains: the audio intent (when enforce_model
+    # is on) and the comfy-mcp filter share the apply, and the hook decides
+    # inside which part runs.
+    from . import comfy as _comfy
+    filter_owned = bool(str(get("comfy_mcp_exclude", _comfy.DEFAULT_MCP_EXCLUDE) or "").strip())
+    if _truthy(get("enforce_model", DEFAULT_ENFORCE_MODEL)) or filter_owned:
+        ctx.register_hook("on_session_start", lambda **_kw: _session_hook(get))
