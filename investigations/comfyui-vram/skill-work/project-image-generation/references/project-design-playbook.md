@@ -38,28 +38,15 @@ the spec for automation.
 ## Playbook standard — three-tier split
 
 Every generative project separates knowledge into three tiers so it stays
-findable and doesn't rot in the wrong place:
-
-1. **Capability (skill, reusable)** — what the model/workflow does, independent of
-   any project. Lives in `comfyui-image-generation` references
-   (`krea2-generation.md`, `prompting.md`). Test: "would any project on this rig
-   reuse this?"
-2. **Style / recipe (workflow MarkdownNote, per-workflow)** — the self-contained
-   "make more like this" knowledge: the visual style, prompt scaffold, model
-   behaviors to work with, and any general principles (symbol-from-theme, color
-   rule, seed-first). Read via `list_workflow_notes`. It MUST be usable ALONE, with
-   no vault reference, to generate images in this vein. Test: "could an operator
-   reproduce the style from this note without opening the playbook?"
-3. **Intent / project application (vault `<slug>-playbook.md`, project-specific)** —
-   this project's brand/why/decisions, per-story map, design log, delivery, and any
-   constraints that apply ONLY because of this project (e.g. a code-added title).
-   It points at the workflow note for the style recipe. Test: "would this change if
-   the project's owner/brand/context changed?"
+findable and doesn't rot in the wrong place. The tier definitions, homes and
+tests are the load-bearing table in this skill's SKILL.md ("Knowledge
+routing — three tiers") — the single home; not restated here.
 
 Rationale: a style can be reused outside the project (e.g. ink images not for a
-cover); the project note should not be the only home for the style. The note is the
-portable recipe; the playbook is the project-specific application + the full
-context chain (note -> playbook -> skill) for coherent project output.
+cover); the project note should not be the only home for the style. The
+workflow MarkdownNote is the portable recipe; this playbook is the
+project-specific application + the full context chain (note -> playbook ->
+skill) for coherent project output.
 
 **Naming mandate:** the intent-tier note is always `<slug>-playbook.md` in the
 project folder. **Registry coupling:** every entry in

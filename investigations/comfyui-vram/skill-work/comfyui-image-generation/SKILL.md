@@ -1,7 +1,7 @@
 ---
 name: comfyui-image-generation
 description: Use the comfy-mcp control plane to find, manage, and run ComfyUI workflows (Krea 2, H3, etc.) on this rig. Procedure guide, not a single-graph runner.
-version: 3.2.0
+version: 3.3.0
 author: graphic
 license: MIT
 category: creative
@@ -39,9 +39,10 @@ table below, ordered by the operator loop).
    - Longer (video, heavy stacks): the script route — `python /home/davide/.hermes/profiles/graphic/skills/creative/comfyui/scripts/run_workflow.py --workflow <path> --timeout <s>` via terminal. Same guard, no cap.
    - N variations / sweeps: `run_batch.py` from the same scripts folder, in ONE call — the guard wraps the whole batch and frees once at the end.
 8. **FETCH** — `fetch_outputs(prompt_id, out_dir=<MEDIA>)`.
-9. **DEDUP + NON-BLANK VERIFY** (mandatory — `fetch_outputs` does neither):
-   - Delete the `SaveImage` server-duplicate under `ComfyUI/output/` (snapshot before/after; delete by "appeared during run", not by reported name).
-   - PIL check: size > 0 and unique-pixel count > 5.
+9. **DEDUP + NON-BLANK VERIFY** (mandatory — `fetch_outputs` does neither): delete the
+   server-side `SaveImage` duplicate, then PIL non-blank check on the fetched file.
+   Full procedure (snapshot recipe, verification thresholds):
+   `references/workflow-management.md` §6.
 10. **DELIVER** inline: `MEDIA:/mnt/MEDIA/AI-media/output/<file>` (space-free path renders directly).
 
 ## Workflow topology (where to look for what)
@@ -64,25 +65,10 @@ is the **frontend-format file on disk** (not an API-format copy). comfy-mcp conv
 UI→API internally on run — no manual transform. Workflows stay on this disk and are
 managed/distributed from here alone — never copied into the vault or into skills.
 
-## Authoring & promotion protocol
-
-- Build/edit in **WORKSPACE/**. `validate_workflow` before running.
-- Keep a `SaveImage` terminator (API rejects graphs with no terminal node).
-- Add a **MarkdownNote** node carrying the workflow's SELF-CONTAINED STYLE RECIPE
-  (read via `list_workflow_notes`): the visual style, prompt scaffold, model behaviors
-  to work with, and general principles (symbol-from-theme, color, seed-first). It MUST
-  be usable ALONE — no vault reference — to generate images "like this." Project-specific
-  application (code-added title, per-story map, delivery) stays in the vault
-  `<slug>-playbook.md`, which points back at the note for the recipe. Knowledge routing:
-  see the three-tier split in `references/project-design-playbook.md`.
-- **Workflow-specific facts live IN that workflow's MarkdownNote nodes**, surfaced via
-  `list_workflow_notes` — NOT in this skill or its references. This includes the graph's
-  own quirks (e.g. "Pixaroma helper-node links were disconnected so widget slots are
-  authoritative"). Only GENERALIZE a workflow-specific pitfall upward if it would recur
-  on other graphs.
-- When verified/happy, **promote** to BASE (if project-agnostic + reusable) or PIPELINE (if
-  project-specific). Register in `pipeline-registry.md` WITH its `vault: [[<slug>-playbook]]`
-  pointer (mandated by `project-design-playbook.md`).
+Authoring, promotion and workflow-embedded knowledge (MarkdownNote recipes,
+per-workflow quirks) are a task, not every-use reading: the full protocol lives in
+`references/workflow-management.md` §7. Project/branded-series method is its own
+skill (`project-image-generation`).
 
 ## Guardrails
 
@@ -102,27 +88,12 @@ ONLY the `obsidian_*` tools (`obsidian_context` + `obsidian_conventions` before 
 write). Never `write_file`/`mv`/`rm` on vault paths. Domain-specific vault lessons:
 `references/conventions.md` → "Vault authoring".
 
-## Documentation discipline (no duplication across SKILL.md ↔ references/)
+## Self-improvement (one line)
 
-- **SKILL.md is the single source of truth** for shared operator behavior (lifecycle,
-  topology, guardrails, the operator loop). When the launch shim or a behavior changes,
-  ONE edit to SKILL.md must be enough — references must NOT restate it.
-- Reference files either **point** to SKILL.md (e.g. "see operator loop step 1 + Guardrails")
-  or carry **reference-unique** detail (empirical transcripts, per-tool schema quirks).
-  A fact duplicated in both drifts on the next change — keep each fact in exactly one place.
-- Don't dress a normalized behavior as a "pitfall" in a reference file; if it's normal
-  operating procedure, it belongs in the loop/guardrails, not the pitfalls list.
-- **Pitfall placement:** general pitfalls live in `conventions.md` next to the rule they
-  qualify (+ its General pitfalls section); workflow-specific ones live in THAT workflow's
-  MarkdownNote; model-behavior ones live in the model's reference (`krea2-generation.md`).
-- **Self-improvement:** when a session hits a failure or correction, route the lesson to
-  exactly one home by the test above, write it there immediately, and remove any stale
-  statement it invalidates — a lesson filed in two places rots in one of them.
-- **Don't document states the procedure makes unreachable.** If the loop already
-  guarantees a condition (e.g. server up before operating), do NOT write per-tool maps
-  of how each tool behaves when that condition fails — that implicitly endorses working
-  inside the broken state. Record at most a diagnostic line: error signature →
-  "condition lost, return to loop step N".
+When a session hits a failure or correction, route the lesson to exactly one home —
+the routing test and the no-duplication rules live in
+`references/skill-maintenance.md`. Read it before editing this skill or any of its
+references.
 
 ## References (drill in — grouped by concern, roughly in loop order)
 
@@ -130,32 +101,36 @@ write). Never `write_file`/`mv`/`rm` on vault paths. Domain-specific vault lesso
 | Reference | Use when |
 |-----------|----------|
 | `references/comfy-mcp-reference.md` | Tool map, proven behaviors, schema quirks |
-| `references/workflow-management.md` | Per-step detail: locate, read notes, set slots, vary, author-in-WORKSPACE, promote, dedup+verify procedure |
+| `references/workflow-management.md` | Per-step detail: locate, read notes, set slots, vary, author-in-WORKSPACE + promotion protocol, dedup+verify procedure |
 
 **Rules (standing conventions + pitfalls)**
 | Reference | Use when |
 |-----------|----------|
 | `references/conventions.md` | Output dir, inline delivery, SaveImage-dup rule, storage tiers, DESK/vault lifecycle, general pitfalls |
 
-**Model knowledge**
+**Model knowledge** (one file per model — add the next model's file here)
 | Reference | Use when |
 |-----------|----------|
-| `references/krea2-generation.md` | How Krea 2 works on this rig (load chain, Turbo recipe, enhancer, prompt behavior). Not per-workflow steps. |
+| `references/models/krea2-generation.md` | How Krea 2 works on this rig (load chain, Turbo recipe, enhancer, prompt behavior). Not per-workflow steps. |
 
 **Craft**
 | Reference | Use when |
 |-----------|----------|
 | `references/prompting.md` | Model-agnostic prompt craft |
 
-**Project layer**
+**Skill upkeep**
 | Reference | Use when |
 |-----------|----------|
-| `references/project-design-playbook.md` | Branded cover/series method + the three-tier knowledge-routing rule |
-| `references/pipeline-registry.md` | Slim index of project pipelines created |
+| `references/skill-maintenance.md` | Editing this skill or its references — lesson routing, no-duplication rules, pitfall placement |
+
+Project/branded-series method (playbook method, pipeline registry): the
+`project-image-generation` skill. Learning a new external workflow: the
+`comfyui-workflow-learning` skill.
 
 ## When to read which
 
 - "Generate a Krea 2 image" → locate `BASE/IMAGE/KREA/*`, read its notes, `set_workflow_slot(prompt)`, run.
-- "Build a new pipeline" → author in WORKSPACE, validate, promote, register in `pipeline-registry.md`.
-- "Krea 2 looks wrong" → `krea2-generation.md` (model behavior) + the workflow's notes.
+- "Build a new pipeline" → author in WORKSPACE per `workflow-management.md` §7, validate, promote, register in `project-image-generation`'s `references/pipeline-registry.md`.
+- "Branded series / project covers" → the `project-image-generation` skill.
+- "Krea 2 looks wrong" → `references/models/krea2-generation.md` (model behavior) + the workflow's notes.
 - "Install a node / download a model" → confirm with user first, then `install_node`/`download_model`.

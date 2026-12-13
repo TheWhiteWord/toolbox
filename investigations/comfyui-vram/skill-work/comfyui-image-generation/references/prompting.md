@@ -1,7 +1,7 @@
 # Prompting (model-agnostic craft)
 
 How to *write* a good text-to-image prompt, independent of model. Model-specific
-behavior (e.g. Krea-2's Qwen3-VL quirks) lives in `krea2-generation.md`. Write
+behavior (e.g. Krea-2's Qwen3-VL quirks) lives in the model's reference under `references/models/`. Write
 flowing natural language, not keyword lists — models with strong language
 understanding parse prompts as text, not weighted token bags.
 

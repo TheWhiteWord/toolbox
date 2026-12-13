@@ -2,7 +2,7 @@
 
 Applies to **every** image-gen pipeline on this machine, independent of model.
 Model-specific behavior lives in per-model reference files (e.g.
-`krea2-generation.md`). Read before you save, organize, or display anything.
+`references/models/krea2-generation.md`). Read before you save, organize, or display anything.
 
 > Pitfalls live here, next to the rule/convention they qualify, plus one general
 > section at the end. A pitfall specific to ONE workflow belongs in that
@@ -51,7 +51,7 @@ Workflows live on disk under `.../ComfyUI/user/default/workflows/`:
    `BASE/IMAGE/<MODEL>/`, `BASE/VIDEO/<MODEL>/`. Preferred source for standing
    tasks. Treat as read-mostly: any BASE edit requires explicit user confirm.
 3. **PIPELINE/ — project-specific, FLAT per project** (image+video+sound mix
-   freely), e.g. `PIPELINE/<project>/<name>.json`. Indexed in
+   freely), e.g. `PIPELINE/<project>/<name>.json`. Indexed in the `project-image-generation` skill's
    `references/pipeline-registry.md`.
 4. **WORKSPACE/ — sandbox.** Build from templates, big edits, new pipelines.
    Promote to BASE/PIPELINE once verified/happy. Never edit BASE/PIPELINE in place.

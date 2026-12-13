@@ -84,6 +84,17 @@ Mandatory step (operator standard):
 - New workflow: start from a BASE graph or `fetch_template`, save into `WORKSPACE/`.
 - Edit slots, add a **MarkdownNote** node carrying operational reminders (see SKILL.md
   conventions rule). Validate. Run. Iterate.
+- **The MarkdownNote must carry the workflow's SELF-CONTAINED STYLE RECIPE** (read via
+  `list_workflow_notes`): the visual style, prompt scaffold, model behaviors to work
+  with, and general principles (symbol-from-theme, color, seed-first). It MUST be
+  usable ALONE — no vault reference — to generate images "like this." Project-specific
+  application (code-added title, per-story map, delivery) stays in the vault
+  `<slug>-playbook.md` (the `project-image-generation` skill's artifact), which points
+  back at the note for the recipe.
+- **Workflow-specific facts live IN that workflow's MarkdownNote nodes** — NOT in this
+  skill or its references. This includes the graph's own quirks (e.g. "Pixaroma
+  helper-node links were disconnected so widget slots are authoritative"). Only
+  GENERALIZE a workflow-specific pitfall upward if it would recur on other graphs.
 - **Editing an EXISTING MarkdownNote:** `set_workflow_slot` CANNOT write note text
   (`workflow_slot_invalid: unknown node type 'MarkdownNote'` — slots cover widget params
   only). Instead edit the frontend JSON directly: locate the note node by `type`
@@ -91,8 +102,12 @@ Mandatory step (operator standard):
   tool layer, not the file: re-run `list_workflow_notes` and confirm it returns the new
   text with valid JSON.
 - Promote (move file) to `BASE/<type>/<MODEL>/` (reusable, project-agnostic) or
-  `PIPELINE/<project>/` (project-specific) once verified. Register project pipelines in
-  `pipeline-registry.md`.
+  `PIPELINE/<project>/` (project-specific) once verified. Keep a `SaveImage`
+  terminator (see conventions.md — the API rejects graphs with no terminal node).
+  Register project pipelines in `project-image-generation`'s
+  `references/pipeline-registry.md` WITH its `vault: [[<slug>-playbook]]` pointer
+  (the registry-coupling mandate lives in that skill's
+  `references/project-design-playbook.md`).
 
 ## 8. Confirm-gated actions (always ask first)
 
