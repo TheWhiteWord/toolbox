@@ -268,9 +268,17 @@ def test_free_never_raises_on_failure():
 # --- is_heavy: both render routes ----------------------------------------------
 
 def test_is_heavy_matches_mcp_render_tools_by_name():
+    """Live sessions call the render tools registry-prefixed
+    (``mcp__comfy_mcp__run_workflow``) — the guard must classify both forms."""
     assert comfy.is_heavy("run_workflow", {"workflow_path": "x.json"}) is True
     assert comfy.is_heavy("generate_image", {"prompt": "cat"}) is True
     assert comfy.is_heavy("run_template", {"name": "default"}) is True
+    assert comfy.is_heavy("mcp__comfy_mcp__run_workflow",
+                         {"workflow_path": "x.json"}) is True
+    assert comfy.is_heavy("mcp__comfy_mcp__generate_image",
+                         {"prompt": "cat"}) is True
+    assert comfy.is_heavy("mcp__comfy_mcp__run_template",
+                         {"name": "default"}) is True
 
 
 def test_is_heavy_ignores_non_render_tools():
@@ -278,6 +286,13 @@ def test_is_heavy_ignores_non_render_tools():
     assert comfy.is_heavy("fetch_outputs", {"prompt_id": "p"}) is False
     assert comfy.is_heavy("job", {"action": "wait", "prompt_id": "p"}) is False
     assert comfy.is_heavy("partner_generate", {"model": "flux"}) is False  # hosted
+    # the prefixed forms of the same non-render tools
+    assert comfy.is_heavy("mcp__comfy_mcp__validate_workflow",
+                          {"workflow_path": "x.json"}) is False
+    assert comfy.is_heavy("mcp__comfy_mcp__fetch_outputs",
+                          {"prompt_id": "p"}) is False
+    assert comfy.is_heavy("mcp__comfy_mcp__partner_generate",
+                         {"model": "flux"}) is False
     assert comfy.is_heavy("", None) is False
 
 
@@ -430,6 +445,34 @@ def test_guard_local_brain_cycle_unloads_frees_and_annotates():
     assert "ComfyUI VRAM freed after the job" in out
     assert out.startswith('{"status": "success"}')  # original result preserved
     assert "pocket_tts" not in out  # spared models are not mentioned as unloaded
+    assert any(u.endswith("/free") for u in seen)
+
+
+def test_guard_cycle_fires_on_registry_prefixed_mcp_tool_name():
+    """The live form of the render call: the tool arrives from Hermes's
+    registry as ``mcp__<server>__<tool>`` — the cycle must still unload,
+    free, and annotate (the bare-name-only match was the field bug)."""
+    running = ["qwen-35B-A3B"]
+    handler, seen = _plane(lambda: running)
+
+    def handler2(req, timeout):
+        if "/api/models/unload/" in req.full_url:
+            running.remove("qwen-35B-A3B")
+        return handler(req, timeout)
+
+    guard = comfy.Guard(swap_base="http://swap", comfy_base="http://comfy",
+                        unload_timeout_s=5)
+    name = "mcp__comfy_mcp__run_workflow"
+    with _stub_urlopen(handler2):
+        assert guard.pre_tool_call(tool_name=name, args={"workflow_path": "x.json"},
+                                   tool_call_id="p1", turn_id="t1") is None
+        guard.post_tool_call(tool_name=name, tool_call_id="p1", turn_id="t1",
+                             status="ok")
+        out = guard.transform_tool_result(tool_name=name,
+                                         result='{"status": "success"}',
+                                         tool_call_id="p1", turn_id="t1")
+    assert "vram-guard: unloaded qwen-35B-A3B" in out
+    assert any("/api/models/unload/qwen-35B-A3B" in u for u in seen)
     assert any(u.endswith("/free") for u in seen)
 
 

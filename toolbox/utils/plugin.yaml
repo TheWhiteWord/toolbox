@@ -1,6 +1,6 @@
 manifest_version: 2
 name: toolbox-utils
-version: 0.7.0
+version: 0.7.1
 description: "Local TTS/STT for Hermes itself (pocket_tts, qwen3_tts, qwen3_asr on llama-swap) plus the ComfyUI VRAM guard: unload local models before a render, free ComfyUI after, curate its MCP toolset. Registers providers and hooks, not agent tools. No API key; swap must be running for audio."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"

@@ -255,9 +255,15 @@ def is_heavy(tool_name: str, args: Any,
     (``terminal`` / ``execute_code``) whose arguments launch one of the
     render scripts. Patterns do not count for any other tool, so a file write
     that merely mentions ``run_workflow.py`` is not heavy. Never raises.
+
+    Render tools arrive registry-prefixed in live sessions
+    (``mcp__comfy_mcp__run_workflow``), so the heavy match runs on the bare
+    name after the last ``__``. ``cmd_tools`` stays an exact native-name
+    match: terminal / execute_code are Hermes built-ins and never prefixed.
     """
     name = str(tool_name or "")
-    if name in heavy_tools:
+    bare = name.rsplit("__", 1)[-1]
+    if name in heavy_tools or bare in heavy_tools:
         return True
     if name not in cmd_tools:
         return False
