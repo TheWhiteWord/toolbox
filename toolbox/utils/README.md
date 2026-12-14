@@ -187,9 +187,8 @@ component masters, every comfy default) and the `register_comfy` off-switch.
 ```bash
 git add … && git commit            # the install clones from git HEAD
 hermes plugins install "file:///mnt/AI/Projects/toolbox#toolbox/utils" --force --enable
-hermes -p <profile> plugins install … --force --enable   # per profile home
 hermes plugins validate <plugin dir>
-hermes utils --dry-run             # or: hermes -p <profile> utils --dry-run
+hermes utils --dry-run
 ```
 
 Deployment rules (learned live, Step 4 of the comfyui-vram investigation):
@@ -198,9 +197,23 @@ Deployment rules (learned live, Step 4 of the comfyui-vram investigation):
   Long-running gateways and desktop apps keep the plugin set they started
   with; restart `hermes-gateway.service` (and any live app) after installing
   or updating, or the hooks silently do not exist for existing sessions.
-- **Every Hermes home that runs the plugin needs its own copy and its own
-  `hermes utils` apply** — the default home (`~/.hermes`) and each profile
-  home. The MCP exclude filter is per-profile config, not global.
+- **One install, in the home that runs the services, covers every profile
+  they serve** — no per-profile copies, no per-profile symlinks. The
+  gateway and the desktop are processes of the default home (`~/.hermes`)
+  and multiplex all profiles through it, so the providers, hooks and the
+  session-start repair they registered reach every profile (verified
+  live: the graphic profile's own copy was removed and nothing changed).
+  Per-profile is only the config: each profile's own `config.yaml` keys
+  (`stt.provider`, `stt.streaming`, `tts.*`, the MCP exclude filter),
+  which the shared process repairs per profile through `enforce_model`.
+  This is what separates this category from the tool plugins
+  (audio/vision/web), which profile sessions must discover themselves —
+  hence their per-profile symlinks (`docs/restore.md`). A profile-bound
+  CLI session (`hermes -p <profile>`) discovers only that profile home's
+  plugins — `hermes -p <profile> utils` does not even exist without a
+  local copy — so a profile-local install matters only for that CLI. A
+  genuinely separate home (its own `HERMES_HOME`) still needs its own
+  copy and apply.
 - The install's "gateway reloaded plugins" line does NOT mean running
   sessions got the hooks. Only fresh processes did.
 
