@@ -203,6 +203,58 @@ def test_transcribe_raises_swap_error_on_http_failure():
         f.unlink(missing_ok=True)
 
 
+def test_transcribe_pcm_wraps_pcm_as_a_16k_wav_upload():
+    """The live path must hit the wire as a WAV upload — the server 400s on
+    anything else, and PCM arrives from Hermes' session already at 16 kHz."""
+    seen: dict = {}
+
+    def handler(req, timeout):
+        seen["body"] = req.data
+        return _Resp(json.dumps({"text": "hi there"}).encode())
+
+    pcm = bytes(range(256)) * 4  # 1024 bytes of int16 samples
+    with _stub_urlopen(handler):
+        text = swap.transcribe_pcm("http://x", pcm, model="qwen3_asr", language="en")
+    assert text == "hi there"
+    body = seen["body"]
+    assert b'name="model"\r\n\r\nqwen3_asr' in body
+    assert b'name="language"\r\n\r\nen' in body
+    assert b'filename="utterance.wav"' in body
+    assert b"Content-Type: audio/wav" in body
+    # the payload between the wav header and the closing boundary is a real
+    # 16 kHz mono s16le RIFF/WAVE holding exactly the pushed samples
+    import wave
+
+    start = body.index(b"RIFF")
+    end = body.index(b"\r\n--", start)
+    with wave.open(io.BytesIO(body[start:end]), "rb") as wf:
+        assert wf.getframerate() == 16000
+        assert wf.getnchannels() == 1
+        assert wf.getsampwidth() == 2
+        assert wf.readframes(wf.getnframes()) == pcm
+
+
+def test_transcribe_pcm_omits_language_when_not_given():
+    seen: dict = {}
+
+    def handler(req, timeout):
+        seen["body"] = req.data
+        return _Resp(json.dumps({"text": ""}).encode())
+
+    with _stub_urlopen(handler):
+        swap.transcribe_pcm("http://x", b"\x00\x01", model="qwen3_asr")
+    assert b'name="language"' not in seen["body"]
+
+
+def test_wav_from_pcm_drops_a_lone_trailing_byte():
+    import wave
+
+    wrapped = swap.wav_from_pcm(b"\x01\x02\x03", rate=16000)
+    with wave.open(io.BytesIO(wrapped), "rb") as wf:
+        assert wf.getframerate() == 16000
+        assert wf.readframes(wf.getnframes()) == b"\x01\x02"  # odd tail dropped
+
+
 def test_envelopes_match_the_transcription_abc():
     assert swap.ok_envelope("text", "qwen3_asr") == {
         "success": True, "transcript": "text", "provider": "qwen3_asr"}

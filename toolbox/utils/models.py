@@ -43,6 +43,12 @@ STT_MODELS: dict[str, dict] = {
         "display_name": "Qwen3 ASR (swap · CPU)",
         "badge": "local · free",
         "tag": "file transcription over swap's OpenAI-shaped endpoint",
+        # The server takes WAV only, so the file path 400s on the compressed
+        # clips platforms hand Hermes (webm/opus, ogg). The live path gets raw
+        # PCM instead — wrapped as WAV in memory, no decoder needed — so the
+        # provider offers a streaming session and Desktop dictation never
+        # falls back to its webm blob. Needs ``stt.streaming: true``.
+        "streams": True,
     },
 }
 

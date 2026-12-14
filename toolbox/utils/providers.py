@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from typing import Any, Iterator, Optional
 
-from agent.transcription_provider import TranscriptionProvider
+from agent.transcription_provider import TranscriptionProvider, TranscriptionStreamSession
 from agent.tts_provider import TTSProvider
 
 from . import swap
@@ -145,6 +145,12 @@ class _SwapASR(TranscriptionProvider):
     def display_name(self) -> str:
         return self._spec["display_name"]
 
+    @property
+    def streaming_capable(self) -> bool:
+        # Only the live path dodges the server's WAV-only upload limit: the
+        # session receives raw PCM and wraps it as WAV in memory.
+        return bool(self._spec.get("streams"))
+
     def get_setup_schema(self) -> dict[str, Any]:
         return {"name": self.display_name, "badge": self._spec["badge"],
                 "tag": self._spec["tag"], "env_vars": []}
@@ -152,17 +158,63 @@ class _SwapASR(TranscriptionProvider):
     def is_available(self) -> bool:
         return swap.health(self.base_url)
 
+    def _language(self, explicit: Optional[str]) -> Optional[str]:
+        return explicit or _core_section("stt", self.model_id, "language") or None
+
+    def open_stream_session(self, *, language: Optional[str] = None,
+                            prompt: Optional[str] = None) -> TranscriptionStreamSession:
+        """One live utterance: PCM in, one transcription POST at finalize.
+
+        The server has no streaming wire, so nothing is sent until
+        :meth:`_SwapASRSession.finalize` — the audio is buffered as raw PCM
+        and posted once, wrapped as WAV. *prompt* has no field on this
+        endpoint and is ignored.
+        """
+        return _SwapASRSession(self, language=self._language(language))
+
     def transcribe(self, file_path: str, *, model: Optional[str] = None,
                    language: Optional[str] = None,
                    **extra: Any) -> dict[str, Any]:
         try:
             text = swap.transcribe(
                 self.base_url, file_path, model=self.model_id,
-                language=language or _core_section("stt", self.model_id, "language") or None,
+                language=self._language(language),
             )
             return swap.ok_envelope(text, self.name)
         except Exception as exc:  # noqa: BLE001 - the ABC forbids raising
             return swap.error_envelope(self.name, exc)
+
+
+class _SwapASRSession(TranscriptionStreamSession):
+    """Buffer one utterance of 16 kHz mono PCM; transcribe it at finalize.
+
+    Hermes' wrapper already resamples the mic's rate to 16 kHz before
+    :meth:`push_audio`, so the buffer is WAV-ready as-is. No partials: the
+    backend recognizes whole files only, so live captions stay empty and the
+    transcript lands with the final envelope.
+    """
+
+    def __init__(self, owner: "_SwapASR", *, language: Optional[str] = None) -> None:
+        self._owner = owner
+        self._language = language
+        self._chunks: list[bytes] = []
+
+    def push_audio(self, chunk: bytes) -> None:
+        if chunk:
+            self._chunks.append(chunk)
+
+    def partial_transcript(self) -> str:
+        return ""
+
+    def finalize(self) -> dict[str, Any]:
+        try:
+            text = swap.transcribe_pcm(self._owner.base_url,
+                                       b"".join(self._chunks),
+                                       model=self._owner.model_id,
+                                       language=self._language)
+            return swap.ok_envelope(text, self._owner.name)
+        except Exception as exc:  # noqa: BLE001 - the session contract forbids raising
+            return swap.error_envelope(self._owner.name, exc)
 
 
 _CLASSES: dict[str, type] = {}

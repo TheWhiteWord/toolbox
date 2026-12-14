@@ -4,7 +4,9 @@ Shared by the three providers in :mod:`providers` and testable on its own:
 
     POST /v1/audio/speech           text -> RIFF/WAVE 24 kHz mono (bytes)
     POST /v1/audio/speech (SSE)     text -> base64 int16 PCM deltas
-    POST /v1/audio/transcriptions   file -> {"text": ...}
+    POST /v1/audio/transcriptions   file -> {"text": ...} — WAV uploads only,
+                                     so :func:`transcribe_pcm` wraps raw PCM
+                                     as WAV in memory before posting
     GET  /v1/audio/voices?model=…   -> {"voices": [...]}, from config capabilities
     GET  /health                    -> liveness, starts no model
 
@@ -165,13 +167,16 @@ def _mime_for(path: str) -> str:
     return "audio/wav"
 
 
-def transcribe(base_url: str, file_path: str, *, model: str = "qwen3_asr",
-               language: Optional[str] = None,
-               timeout: int = DEFAULT_TIMEOUT) -> str:
-    """Transcribe one audio file; returns the text. Raises on failure."""
+def _post_transcription(base_url: str, *, model: str, audio: bytes,
+                        filename: str, content_type: str,
+                        language: Optional[str] = None,
+                        timeout: int = DEFAULT_TIMEOUT) -> str:
+    """POST one audio buffer to the transcriptions endpoint; returns the text.
+
+    Shared by the file path (:func:`transcribe`) and the live-PCM path
+    (:func:`transcribe_pcm`) so both speak the exact same wire format.
+    """
     boundary = "swap-audio-" + os.urandom(8).hex()
-    with open(file_path, "rb") as fh:
-        audio = fh.read()
 
     def field(name: str, value: str) -> bytes:
         return (f"--{boundary}\r\nContent-Disposition: form-data; "
@@ -181,8 +186,8 @@ def transcribe(base_url: str, file_path: str, *, model: str = "qwen3_asr",
     if language:
         body += field("language", language)
     body += (f"--{boundary}\r\nContent-Disposition: form-data; "
-             f'name="file"; filename="{os.path.basename(file_path)}"\r\n'
-             f"Content-Type: {_mime_for(file_path)}\r\n\r\n").encode("utf-8")
+             f'name="file"; filename="{filename}"\r\n'
+             f"Content-Type: {content_type}\r\n\r\n").encode("utf-8")
     body += audio + b"\r\n" + f"--{boundary}--\r\n".encode("utf-8")
 
     req = urllib.request.Request(
@@ -198,6 +203,52 @@ def transcribe(base_url: str, file_path: str, *, model: str = "qwen3_asr",
     except Exception as exc:  # noqa: BLE001 - connectivity surfaces as SwapError
         raise SwapError(f"cannot transcribe via {base_url}: {exc}") from exc
     return str(data.get("text") or "")
+
+
+def wav_from_pcm(pcm: bytes, *, rate: int = 16000) -> bytes:
+    """Wrap raw int16 mono PCM as RIFF/WAVE bytes — no disk, no ffmpeg.
+
+    The server accepts only WAV uploads, so callers holding PCM (the live
+    STT session) must containerize it before posting.
+    """
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(pcm[: len(pcm) - len(pcm) % 2])  # drop a trailing lone byte
+    return buf.getvalue()
+
+
+def transcribe(base_url: str, file_path: str, *, model: str = "qwen3_asr",
+               language: Optional[str] = None,
+               timeout: int = DEFAULT_TIMEOUT) -> str:
+    """Transcribe one audio file; returns the text. Raises on failure."""
+    with open(file_path, "rb") as fh:
+        audio = fh.read()
+    return _post_transcription(base_url, model=model, audio=audio,
+                               filename=os.path.basename(file_path),
+                               content_type=_mime_for(file_path),
+                               language=language, timeout=timeout)
+
+
+def transcribe_pcm(base_url: str, pcm: bytes, *, model: str,
+                   rate: int = 16000, language: Optional[str] = None,
+                   timeout: int = DEFAULT_TIMEOUT) -> str:
+    """Transcribe raw int16 mono PCM (the live-session contract's 16 kHz).
+
+    The PCM is wrapped as WAV in memory and posted through the same multipart
+    core as :func:`transcribe`, so a live utterance and a WAV file hit an
+    identical request.
+    """
+    return _post_transcription(base_url, model=model,
+                               audio=wav_from_pcm(pcm, rate=rate),
+                               filename="utterance.wav",
+                               content_type="audio/wav",
+                               language=language, timeout=timeout)
 
 
 def pick_voice(*candidates: Optional[str],

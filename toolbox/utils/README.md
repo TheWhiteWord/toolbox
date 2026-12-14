@@ -28,7 +28,7 @@ per-profile master switch (`audio_enabled` / `comfy_enabled`, both default on):
 | `models.py` | the audio registry: every TTS/STT model, its voices, defaults |
 | `providers.py` | the ABC adapters: identity, voice/language lookup, envelopes |
 | `apply.py` | settings → core config: the pure mapping (`desired`, `comfy_filter`) and the write |
-| `swap.py` | the audio transport: speech, SSE streaming, transcription, voices, health |
+| `swap.py` | the audio transport: speech, SSE streaming, transcription (file + PCM→WAV), voices, health |
 | `comfy.py` | the guard: transport (probe/unload/free), `is_heavy`, `is_local`, `LOCAL_BRIEF`, the `Guard` hook handlers |
 
 `swap.py` and `comfy.py` import no Hermes code — plain `urllib`, `json`,
@@ -52,6 +52,18 @@ stt.provider = qwen3_asr
   → provider.transcribe(file)            swap.transcribe() → multipart POST
        language = caller → stt.qwen3_asr.language
   → {"success", "transcript", "provider"} — never raises
+  → provider.open_stream_session()       live dictation (needs stt.streaming):
+       Hermes feeds 16 kHz mono PCM, the session buffers it and, at
+       finalize, wraps it as WAV in memory → one swap.transcribe_pcm() POST
+       → the same envelope. No partials: the backend recognizes whole files.
+
+The two paths matter because the backend takes **WAV uploads only**. A
+platform clip (Telegram `.ogg`, Desktop's MediaRecorder `.webm`) reaches
+`transcribe()` unconverted and the server 400s; the live path never has a
+container at all, so it always lands as WAV. Desktop dictation opens
+`/api/audio/transcribe-stream` when the provider is streaming-capable and
+`stt.streaming` is on, and falls back to its recorded blob otherwise —
+which is the 400. WAV/m4a… files still transcribe fine on the file path.
 
 hermes utils [--dry-run] · /utils [--dry-run]
   → models.py defaults + saved settings → tts.provider, stt.provider,
