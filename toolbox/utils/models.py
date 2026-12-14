@@ -59,6 +59,9 @@ STT_MODELS: dict[str, dict] = {
 # and a test keeps the two equal.
 DEFAULT_TTS_MODEL = "pocket_tts"
 DEFAULT_STT_MODEL = "qwen3_asr"
+# qwen3_asr is only fully usable through the live PCM session (the server
+# takes WAV uploads alone), so the apply asserts Hermes' streaming flag too.
+DEFAULT_STT_STREAMING = True
 
 
 def tts_voice_key(model_id: str) -> str:

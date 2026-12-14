@@ -77,7 +77,8 @@ def _settings(get) -> dict:
     default for an unset key — the schema default is only what the settings
     form displays.
     """
-    from .models import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL, TTS_MODELS, tts_voice_key
+    from .models import (DEFAULT_STT_MODEL, DEFAULT_STT_STREAMING,
+                         DEFAULT_TTS_MODEL, TTS_MODELS, tts_voice_key)
     from . import comfy as _comfy
 
     defaults = {"tts_model": DEFAULT_TTS_MODEL, "stt_model": DEFAULT_STT_MODEL}
@@ -86,7 +87,11 @@ def _settings(get) -> dict:
         "comfy_mcp_server": _comfy.DEFAULT_MCP_SERVER,
         "comfy_mcp_exclude": _comfy.DEFAULT_MCP_EXCLUDE,
     })
-    return {key: str(get(key, value) or "").strip() for key, value in defaults.items()}
+    out = {key: str(get(key, value) or "").strip() for key, value in defaults.items()}
+    # bool outside the stringifier: an explicit false must survive as False,
+    # not collapse to the empty string (which would read back as "unset").
+    out["stt_streaming"] = get("stt_streaming", DEFAULT_STT_STREAMING)
+    return out
 
 
 def _cli_setup(parser) -> None:

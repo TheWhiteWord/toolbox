@@ -313,9 +313,11 @@ def test_manifest_mirrors_the_model_registry():
 def test_desired_maps_settings_to_core_paths():
     from toolbox.utils.models import TTS_MODELS
 
-    # defaults: both models, no voice, so nothing about existing voices moves
+    # defaults: both models, no voice, streaming on, so nothing about
+    # existing voices moves
     assert apply.desired({"tts_model": "pocket_tts", "stt_model": "qwen3_asr"}) == {
-        "tts.provider": "pocket_tts", "stt.provider": "qwen3_asr"}
+        "tts.provider": "pocket_tts", "stt.provider": "qwen3_asr",
+        "stt.streaming": True}
     # an explicit voice is pushed too, so Hermes' own view agrees
     assert apply.desired({"tts_model": "qwen3_tts", "voice_qwen3_tts": "clara"}) == {
         "tts.provider": "qwen3_tts", "tts.qwen3_tts.voice": "clara"}
@@ -324,6 +326,12 @@ def test_desired_maps_settings_to_core_paths():
     assert apply.desired({"tts_model": "nope", "stt_model": "nope"}) == {}
     assert apply.desired({"tts_model": "pocket_tts", "voice_pocket_tts": " "}) == {
         "tts.provider": "pocket_tts"}
+    # the streaming flag follows the STT model: off is an opt-out, and no
+    # STT model means the plugin owns no stt key at all
+    assert apply.desired({"stt_model": "qwen3_asr", "stt_streaming": False}) == {
+        "stt.provider": "qwen3_asr"}
+    assert apply.desired({"stt_model": "qwen3_asr", "stt_streaming": "off"}) == {
+        "stt.provider": "qwen3_asr"}
     # every registered model can be selected
     for model_id in TTS_MODELS:
         assert apply.desired({"tts_model": model_id})["tts.provider"] == model_id
@@ -348,7 +356,20 @@ def test_desired_with_defaults_applies_both_providers():
 
     assert apply.desired({"tts_model": DEFAULT_TTS_MODEL,
                           "stt_model": DEFAULT_STT_MODEL}) == {
-        "tts.provider": DEFAULT_TTS_MODEL, "stt.provider": DEFAULT_STT_MODEL}
+        "tts.provider": DEFAULT_TTS_MODEL, "stt.provider": DEFAULT_STT_MODEL,
+        "stt.streaming": True}
+
+
+def test_manifest_mirrors_the_stt_streaming_default():
+    """The streaming switch's schema default is display-only; the code
+    fallback in ``_settings`` must agree with it."""
+    import yaml
+
+    from toolbox.utils.models import DEFAULT_STT_STREAMING
+
+    schema = yaml.safe_load(MANIFEST.read_text())["config_schema"]
+    assert schema["stt_streaming"]["type"] == "bool"
+    assert schema["stt_streaming"]["default"] is DEFAULT_STT_STREAMING
 
 
 def test_truthy_accepts_what_a_settings_store_may_hold():

@@ -38,8 +38,24 @@ def desired(settings: dict[str, Any]) -> dict[str, Any]:
     stt_model = str(settings.get("stt_model") or "").strip()
     if stt_model in STT_MODELS:
         out["stt.provider"] = stt_model
+        if _truthy(settings.get("stt_streaming"), default=True):
+            # the swap STT model is only fully usable live: its server takes
+            # WAV uploads alone, so a compressed clip 400s on the file path.
+            out["stt.streaming"] = True
     out.update(comfy_filter(settings))
     return out
+
+
+def _truthy(value: Any, *, default: bool) -> bool:
+    """A settings bool however it was stored — a real bool, or a typed string.
+
+    An absent/empty value falls back to *default* rather than False, because
+    ``get_config``'s empty string can mean both unset and explicitly off.
+    """
+    if isinstance(value, bool):
+        return value
+    text = str(value or "").strip().lower()
+    return default if not text else text in ("1", "true", "yes", "on")
 
 
 def comfy_filter(settings: dict[str, Any]) -> dict[str, Any]:

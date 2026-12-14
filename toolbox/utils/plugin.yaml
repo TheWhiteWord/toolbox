@@ -82,6 +82,10 @@ config_schema:
     choices:
       - qwen3_asr
     description: "Transcription model. Run `hermes utils` to write it into stt.provider."
+  stt_streaming:
+    type: bool
+    default: true
+    description: "Enable Hermes' live STT (stt.streaming) for dictation: the qwen3_asr server takes WAV uploads only, so the streaming session (raw PCM wrapped as WAV) is what makes Desktop voice work; compressed clips on the file path are refused with a 400. Written by the same apply as stt.provider."
   comfy_enabled:
     type: bool
     default: true

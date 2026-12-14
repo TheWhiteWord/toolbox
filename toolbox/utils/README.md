@@ -67,7 +67,7 @@ which is the 400. WAV/m4a… files still transcribe fine on the file path.
 
 hermes utils [--dry-run] · /utils [--dry-run]
   → models.py defaults + saved settings → tts.provider, stt.provider,
-    tts.<model>.voice → load_config + save_config
+    stt.streaming, tts.<model>.voice → load_config + save_config
 on_session_start (enforce_model, on) → the same apply, only when drifted
 ```
 
@@ -144,6 +144,7 @@ un-writes nothing.
 | `voice_pocket_tts` | `""` | PocketTTS voice; empty → `tts.pocket_tts.voice`, then `eve` |
 | `voice_qwen3_tts` | `""` | Qwen3 TTS voice; empty → `tts.qwen3_tts.voice`, then `bella` |
 | `stt_model` | `qwen3_asr` | transcription model to ask Hermes for |
+| `stt_streaming` | `true` | write `stt.streaming: true` alongside `stt.provider` — the live PCM session is what makes dictation work (see the WAV-only note above); off opts the plugin out of the key |
 | `enforce_model` | `true` | re-assert those keys at session start when they drifted |
 
 **ComfyUI guard**
