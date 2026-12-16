@@ -62,8 +62,20 @@ duplicates config entries, and restarts a running bridge. It touches:
 | File | Change |
 |---|---|
 | `~/.vibe/voice-bridge/` | the bridge, `start.sh`, `autostart.sh`, log |
+| `~/.vibe/.env` | one dummy line: `VOICE_BRIDGE_API_KEY=local` (see below) |
 | `~/.vibe/config.toml` | `voice-bridge` transcribe/TTS providers + models, `active_transcribe_model = "qwen3_asr"`, `active_tts_model = "pocket_tts"` (backup at `config.toml.bak`) |
 | `~/.vibe/hooks.toml` | a `session_start` hook that starts the bridge whenever a Vibe session opens and it is not running |
+
+### The dummy API key
+
+Vibe's voice clients demand a resolved credential before they connect, even
+when the provider is local: with no API key env var and no Mistral OIDC
+sign-in they abort with `No Mistral credential: set an API key or sign in`.
+The installer adds `VOICE_BRIDGE_API_KEY=local` to `~/.vibe/.env` and points
+both providers' `api_key_env_var` at it. That satisfies the check without any
+Mistral involvement — the API-key path is a plain env read (no online
+validation) and the bridge ignores the `Authorization` header — so voice
+works whatever the Mistral account state is.
 
 ## Settings
 
@@ -101,4 +113,5 @@ rm -rf ~/.vibe/voice-bridge
 cp ~/.vibe/config.toml.bak ~/.vibe/config.toml   # or remove the voice entries by hand
 ```
 
-and remove the `voice-bridge-autostart` hook from `~/.vibe/hooks.toml`.
+remove the `VOICE_BRIDGE_API_KEY` line from `~/.vibe/.env`, and the
+`voice-bridge-autostart` hook from `~/.vibe/hooks.toml`.

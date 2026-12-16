@@ -39,6 +39,20 @@ EOF
 fi
 
 # 3. Config: providers, models, actives ----------------------------------
+# Vibe's voice clients require a resolved credential before they connect,
+# even for a local provider: with no API key env var and no Mistral OIDC
+# sign-in they abort with "No Mistral credential". The dummy key below
+# satisfies that check without any Mistral involvement (the bridge ignores
+# the Authorization header), so voice works whatever the account state.
+VIBE_ENV="$VIBE_HOME/.env"
+if [ ! -f "$VIBE_ENV" ]; then
+    printf 'VOICE_BRIDGE_API_KEY=local\n' > "$VIBE_ENV"
+    echo ".env: created with dummy VOICE_BRIDGE_API_KEY"
+elif ! grep -q "^VOICE_BRIDGE_API_KEY=" "$VIBE_ENV"; then
+    printf 'VOICE_BRIDGE_API_KEY=local\n' >> "$VIBE_ENV"
+    echo ".env: added dummy VOICE_BRIDGE_API_KEY"
+fi
+
 # Scalars must sit before the first table header; tables append at the end.
 # Both placements are checked with a real TOML parse, so re-runs are no-ops.
 VIBE_CONFIG="$CONFIG" SRC_DIR="$SRC" uv run --quiet --python 3.12 python - <<'PYEOF'
@@ -48,7 +62,25 @@ import tomllib
 config_path = os.environ["VIBE_CONFIG"]
 with open(config_path, "rb") as fh:
     raw = fh.read()
-data = tomllib.loads(raw.decode("utf-8"))
+text = raw.decode("utf-8")
+data = tomllib.loads(text)
+
+# A voice block from an older installer (api_key_env_var = "") must be
+# replaced: without the named dummy key the dictation client aborts with
+# "No Mistral credential". The block always lives at EOF, so cut there.
+MARKER = "# Voice: local inference via"
+stale = ("voice-bridge" in text and "VOICE_BRIDGE_API_KEY" not in text
+         and MARKER in text)
+if stale:
+    backup = config_path + ".bak"
+    with open(backup, "w") as fh:
+        fh.write(text)
+    text = text[:text.index(MARKER)].rstrip() + "\n"
+    data = tomllib.loads(text)
+    with open(config_path, "w") as fh:
+        fh.write(text)
+    print("config.toml: replaced the stale voice block (backup at config.toml.bak)")
+    raw = text.encode("utf-8")
 
 scalars = []
 if "active_transcribe_model" not in data:
@@ -62,7 +94,7 @@ if not any(p.get("name") == "voice-bridge" for p in data.get("transcribe_provide
 [[transcribe_providers]]
 name = "voice-bridge"
 api_base = "http://127.0.0.1:8766"
-api_key_env_var = ""
+api_key_env_var = "VOICE_BRIDGE_API_KEY"
 client = "mistral"
 """)
 if not any(m.get("alias") == "qwen3_asr" for m in data.get("transcribe_models", [])):
@@ -79,7 +111,7 @@ if not any(p.get("name") == "voice-bridge" for p in data.get("tts_providers", []
 [[tts_providers]]
 name = "voice-bridge"
 api_base = "http://127.0.0.1:8766"
-api_key_env_var = ""
+api_key_env_var = "VOICE_BRIDGE_API_KEY"
 client = "mistral"
 """)
 if not any(m.get("alias") == "pocket_tts" for m in data.get("tts_models", [])):
