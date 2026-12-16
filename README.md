@@ -35,6 +35,14 @@ Hermes itself (voice, ears) instead of extending the agent.
 | `toolbox/web` | search: `searxng_search` (scoped keyword search), `searxng_entity` (Wikipedia/Wikidata facts), `searxng_suggest`, `searxng_catalog`; extraction: `firecrawl_scrape` (one page with focus/toc/section/must_contain views, screenshot to file), `firecrawl_map` (sitemap URL discovery), `firecrawl_crawl` (bounded site walk), `firecrawl_batch_scrape` (parallel pages); output: `web_save` (verbatim write of the agent's own content to a caller-chosen path); skill: `web-research` (routing + deep-research workflow) | active |
 | `toolbox/utils` | **no tools** — capabilities that change Hermes itself: TTS providers `pocket_tts` (CPU) and `qwen3_tts` (GPU clone), STT provider `qwen3_asr` on swap; plus the ComfyUI VRAM guard (unload local models before a render, free ComfyUI after), the comfy-mcp toolset curation, and a local-brain session briefing. Per-profile masters: `audio_enabled` / `comfy_enabled` | active |
 
+## Beyond Hermes
+
+`vs-code/mistral-voice/` is not a category/plugin: it is a protocol bridge
+that runs Vibe (the VS Code extension) dictation and narration on llama-swap
+— `qwen3_asr` + `pocket_tts`, English pinned, no Mistral billing. See
+[vs-code/mistral-voice/README.md](vs-code/mistral-voice/README.md).
+
+
 ## Conventions
 
 - **Tool descriptions are for the agent as consumer, not the developer.**
