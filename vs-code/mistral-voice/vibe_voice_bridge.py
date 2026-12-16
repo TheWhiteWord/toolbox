@@ -33,6 +33,14 @@ Environment:
                              auto-detect the spoken language; "client" passes
                              through the language Vibe sends (its
                              voice.language setting).
+  VOICE_BRIDGE_STT_CHUNK_SECONDS  live-caption window: every this many seconds
+                             of audio a small swap POST emits one
+                             transcription.text.delta fragment, so text builds
+                             while dictating and the final end-time POST only
+                             covers the tail — Vibe cancels a transcription
+                             task whose drain (10 s) a whole-utterance POST
+                             would blow on long dictations. 0 disables
+                             partials (one whole-utterance POST at end).
 """
 from __future__ import annotations
 
@@ -86,6 +94,49 @@ def wav_from_pcm(pcm: bytes, rate: int) -> bytes:
         wf.setframerate(rate)
         wf.writeframes(pcm[: len(pcm) - len(pcm) % 2])
     return buf.getvalue()
+
+
+def pick_cut(buffer: bytearray, start: int, target: int, end: int,
+             rate: int) -> int:
+    """Cut windows at a real pause near *target*, never through a word.
+
+    Windowed transcription cuts audio wherever the window falls; cutting
+    mid-word hurts the text. This searches a +/-1.5 s neighbourhood for a
+    run of consecutive near-silent 20 ms frames — an actual pause between
+    words or sentences — and cuts at its end. Without one (continuous
+    speech), the blind target position stands: a pause that does not exist
+    must not be invented, and the quietest phoneme is not a word boundary.
+    """
+    frame_bytes = max(2, int(rate * 0.02) * 2)   # one 20 ms s16le frame
+    slack = int(rate * 1.5) * 2
+    lo = max(start + int(rate * 0.75) * 2, target - slack)
+    hi = min(end, target + slack)
+    if hi - lo < 2 * frame_bytes:
+        return min(target, end)
+    view = memoryview(buffer)
+    energies = []
+    for pos in range(lo, hi - frame_bytes + 1, frame_bytes):
+        energy = 0
+        chunk = view[pos:pos + frame_bytes]
+        for i in range(0, frame_bytes - 1, 4):  # every other sample is enough
+            v = int.from_bytes(chunk[i:i + 2], "little", signed=True)
+            energy += v * v
+        energies.append((pos, energy))
+    if not energies:
+        return min(target, end)
+    mean = sum(e for _, e in energies) / len(energies)
+    if mean <= 0:
+        return lo  # the whole neighbourhood is silence; cut where it starts
+    quiet = 0.1 * mean
+    run = 0
+    for pos, energy in energies:
+        if energy < quiet:
+            run += 1
+            if run >= 4:                     # ~80 ms of real pause
+                return pos + frame_bytes
+        else:
+            run = 0
+    return min(target, end)
 
 
 class SwapClient:
@@ -197,17 +248,22 @@ async def handle_speech(request: web.Request) -> web.Response:
 
 
 async def handle_realtime(request: web.Request) -> web.WebSocketResponse:
-    """Mistral's realtime transcription protocol, backed by one swap POST.
+    """Mistral's realtime transcription protocol, backed by swap POSTs.
 
     Vibe's client connects, waits for session.created, sends session.update,
     then input_audio.append chunks followed by input_audio.flush and
     input_audio.end, and consumes events until transcription.done. The swap
-    backend recognizes whole utterances only, so audio is buffered and
-    transcribed once at end — like Hermes' live PCM session.
+    backend recognizes whole files only, so audio is buffered — but not into
+    one file: while recording, every CHUNK_SECONDS of audio is POSTed as its
+    own WAV and the text arrives as a transcription.text.delta fragment (the
+    extension appends fragments live). At end only the untranscribed tail is
+    POSTed, because Vibe drains a stopped transcription task after 10 s —
+    a whole-utterance POST on a long dictation would be cancelled mid-flight.
     """
     swap: SwapClient = request.app["swap"]
     stt_model = env_or_default("VOICE_BRIDGE_STT_MODEL", "qwen3_asr")
     requested = request.query.get("model") or stt_model
+    chunk_seconds = float(env_or_default("VOICE_BRIDGE_STT_CHUNK_SECONDS", "5"))
 
     ws = web.WebSocketResponse()
     await ws.prepare(request)
@@ -220,23 +276,72 @@ async def handle_realtime(request: web.Request) -> web.WebSocketResponse:
         "target_streaming_delay_ms": None,
     }
     buffer = bytearray()
+    fragments: list[str] = []   # emitted delta texts, joined for the final done
+    cursor = 0                  # buffer bytes already covered by a fragment
+    finishing = False           # end seen: stop slicing new windows
+    failed = False              # swap unreachable mid-session: partials stop
 
     async def send(message: dict[str, Any]) -> None:
         await ws.send_str(json.dumps(message))
 
+    def sample_rate() -> int:
+        return int((session.get("audio_format") or {}).get("sample_rate") or 16000)
+
+    async def transcribe_slice(start: int, end: int) -> str:
+        rate = sample_rate()
+        return await swap.transcribe(wav_from_pcm(bytes(buffer[start:end]), rate),
+                                      stt_model, stt_language(session.get("language")))
+
+    async def emit_fragment(text: str) -> None:
+        fragments.append(text)
+        if text:
+            await send({"type": "transcription.text.delta", "text": text})
+
     await send({"type": "session.created", "session": session})
 
+    async def pump() -> None:
+        """Slice windows off the buffer and emit their text as deltas."""
+        nonlocal cursor, failed
+        while not finishing and not failed:
+            await asyncio.sleep(0.25)
+            rate = sample_rate()
+            window_bytes = int(chunk_seconds * rate) * 2  # s16le mono
+            if window_bytes <= 0 or len(buffer) - cursor < window_bytes:
+                continue
+            end = pick_cut(buffer, cursor, cursor + window_bytes,
+                           len(buffer), rate)
+            try:
+                await emit_fragment(await transcribe_slice(cursor, end))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - keep the session alive
+                log.warning("partial transcription failed: %s", exc)
+                failed = True
+            else:
+                cursor = end
+
+    pump_task: Optional[asyncio.Task] = None
+    if chunk_seconds > 0:
+        pump_task = asyncio.create_task(pump())
+
     async def finish() -> None:
-        """One swap POST for the whole utterance, then delta + done."""
-        rate = int((session.get("audio_format") or {}).get("sample_rate") or 16000)
+        """Transcribe the remaining tail, then the final done event."""
+        nonlocal finishing, cursor
+        finishing = True
+        if pump_task is not None:
+            pump_task.cancel()
+            try:
+                await pump_task
+            except asyncio.CancelledError:
+                pass
         if not buffer:
             await send({"type": "transcription.done", "model": requested,
                         "text": ""})
             return
-        language = stt_language(session.get("language"))
         try:
-            text = await swap.transcribe(wav_from_pcm(bytes(buffer), rate),
-                                         stt_model, language)
+            if cursor < len(buffer):
+                await emit_fragment(await transcribe_slice(cursor, len(buffer)))
+                cursor = len(buffer)
         except Exception as exc:  # noqa: BLE001 - the client shows the message
             log.error("transcription failed: %s", exc)
             await send({"type": "error",
@@ -244,8 +349,7 @@ async def handle_realtime(request: web.Request) -> web.WebSocketResponse:
             await send({"type": "transcription.done", "model": requested,
                         "text": ""})
             return
-        if text:
-            await send({"type": "transcription.text.delta", "text": text})
+        text = " ".join(fragment for fragment in fragments if fragment)
         await send({"type": "transcription.done", "model": requested,
                     "text": text})
 
@@ -291,11 +395,15 @@ async def handle_realtime(request: web.Request) -> web.WebSocketResponse:
     except asyncio.CancelledError:
         raise
     finally:
-        # The client stopped without input_audio.end (cancel): still answer,
-        # so its event loop terminates cleanly instead of hanging on close.
-        if not ws.closed and buffer:
+        # A close without input_audio.end means the user cancelled the
+        # recording: the answer would reach nobody, so just stop the pump
+        # and let the socket close — no wasted transcription.
+        if pump_task is not None:
+            pump_task.cancel()
             try:
-                await finish()
+                await pump_task
+            except asyncio.CancelledError:
+                pass
             except Exception:  # noqa: BLE001 - already going away
                 pass
     return ws
@@ -324,12 +432,13 @@ async def main() -> None:
     await runner.setup()
     site = web.TCPSite(runner, host, port)
     await site.start()
-    log.info("voice bridge on http://%s:%d -> swap %s (stt=%s tts=%s voice=%s lang=%s)",
+    log.info("voice bridge on http://%s:%d -> swap %s (stt=%s tts=%s voice=%s lang=%s chunk=%ss)",
              host, port, swap_base(),
              env_or_default("VOICE_BRIDGE_STT_MODEL", "qwen3_asr"),
              env_or_default("VOICE_BRIDGE_TTS_MODEL", "pocket_tts"),
              env_or_default("VOICE_BRIDGE_TTS_VOICE", "eve"),
-             env_or_default("VOICE_BRIDGE_STT_LANGUAGE", "en"))
+             env_or_default("VOICE_BRIDGE_STT_LANGUAGE", "en"),
+             env_or_default("VOICE_BRIDGE_STT_CHUNK_SECONDS", "5"))
     try:
         while True:
             await asyncio.sleep(3600)

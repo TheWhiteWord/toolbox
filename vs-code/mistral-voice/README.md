@@ -88,6 +88,7 @@ if a default needs changing):
 | `SWAP_BASE_URL`, `SWAP_AUDIO_BASE_URL` | `http://127.0.0.1:8080` | llama-swap base, same names and order as toolbox |
 | `VOICE_BRIDGE_STT_MODEL` | `qwen3_asr` | swap model behind the dictation WebSocket |
 | `VOICE_BRIDGE_STT_LANGUAGE` | `en` | **English is pinned.** `""` lets qwen3_asr auto-detect the spoken language, `"client"` follows the extension's `voice.language` setting |
+| `VOICE_BRIDGE_STT_CHUNK_SECONDS` | `5` | live-caption window: every N seconds of audio becomes its own small transcription POST whose text is emitted as a `transcription.text.delta` fragment, so text builds while you dictate. `0` disables partials (one whole-utterance POST at the end) |
 | `VOICE_BRIDGE_TTS_MODEL` | `pocket_tts` | swap model behind narration |
 | `VOICE_BRIDGE_TTS_VOICE` | `eve` | voice used when a requested one is unknown to swap |
 
@@ -95,6 +96,25 @@ If the extension requests a voice swap does not serve (its narrator default
 `gb_jane_neutral` is a Mistral name), the bridge falls back: requested voice →
 requested model without a voice → `pocket_tts`/`eve`. Narration works before
 anyone touches settings.
+
+## Streaming dictation
+
+Vibe appends `transcription.text.delta` fragments live and cancels a stopped
+recording's transcription task after a 10 s drain. The bridge uses both facts:
+while you speak, every `VOICE_BRIDGE_STT_CHUNK_SECONDS` of audio is POSTed to
+qwen3_asr as its own WAV and its text arrives as a delta fragment — the input
+box fills as you dictate — and at stop only the untranscribed tail is POSTed,
+so the final step finishes well inside the drain even for long dictations.
+The committed text is the fragments joined together.
+
+The trade-off: each window is transcribed on its own, so the cut position
+matters. The bridge only cuts at a real pause — a run of consecutive
+near-silent 20 ms frames within ±1.5 s of the target boundary — and leaves
+the position alone when speech is continuous; a pause that does not exist is
+never invented. Words spanning a cut can still come out slightly off, more
+so with bigger windows (fewer cuts, slower live text). Cancelled recordings
+are simply dropped: nobody would read the answer, so no transcription is
+spent on them.
 
 ## Troubleshooting
 
