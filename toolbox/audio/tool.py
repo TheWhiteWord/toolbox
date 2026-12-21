@@ -7,6 +7,9 @@ applications — the env-var fallback and the defaults below apply.
 
     base_url     llama-swap                (env SWAP_BASE_URL)
     output_dir   where saved audio lands   ("" -> ~/Music)
+    voices_dir   clone_voice output folder   (qwen3_tts voices/)
+    swap_config  llama-swap config clone_voice updates (capabilities.voices)
+    timeout_s    clone_voice budget         (300s)
     voice        tts_audiobook default     (qwen3_tts clone)
     voice_read   tts_read default          (pocket_tts catalog)
 
@@ -29,6 +32,11 @@ from .audiobook import (
     save_audio,
     speech,
     synthesize_audiobook,
+)
+from .clone_voice import (
+    DEFAULT_SWAP_CONFIG,
+    DEFAULT_VOICES_DIR,
+    register_voice,
 )
 
 SWAP_BASE = os.environ.get("SWAP_BASE_URL", "http://127.0.0.1:8080")
@@ -126,10 +134,55 @@ SCHEMA_READ = {
 }
 
 
+SCHEMA_VOICE = {
+    "name": "clone_voice",
+    "description": (
+        "Install a new cloned voice from a WAV reference clip so the audio "
+        "tools can use it. Use when the user wants a new voice that sounds "
+        "like a specific speaker; use tts_audiobook/tts_read to speak with "
+        "an existing voice. Returns the installed paths."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "input_file": {
+                "type": "string",
+                "description": "Reference WAV clip for the voice (.wav).",
+            },
+            "name": {
+                "type": "string",
+                "description": "Voice id to create. Default: the filename stem, slugified.",
+            },
+            "target_dir": {
+                "type": "string",
+                "description": "Folder to write the voice into. Default: the qwen3_tts voices folder.",
+            },
+            "language": {
+                "type": "string",
+                "description": "Language code or label (e.g. en, English). Empty = auto-detect.",
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": "Replace an existing voice with the same name. Default false.",
+            },
+        },
+        "required": ["input_file"],
+    },
+}
+
+
 def check_fn() -> bool:
     """Always dispatchable: defaults exist; the handler reports swap-unreachable
     errors clearly instead of gating at startup."""
     return True
+
+
+def _int(value, default: int) -> int:
+    """Coerce a config value to int, falling back instead of raising."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def _config() -> dict:
@@ -154,6 +207,11 @@ def _config() -> dict:
         "voice": _voice(get("voice", None), "qwen3_tts", DEFAULT_VOICE),
         "voice_read": _voice(get("voice_read", None), "pocket_tts",
                              DEFAULT_VOICE_READ),
+        "voices_dir": str(Path(str(get("voices_dir", DEFAULT_VOICES_DIR)
+                                     or DEFAULT_VOICES_DIR)).expanduser()),
+        "swap_config": str(Path(str(get("swap_config", DEFAULT_SWAP_CONFIG)
+                                     or DEFAULT_SWAP_CONFIG)).expanduser()),
+        "timeout_s": _int(get("timeout_s", 300), 300),
     }
 
 
@@ -228,6 +286,28 @@ def handle_read(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes 
         })
     except SpeechError as exc:
         return json.dumps({"error": str(exc)})
+    except Exception as exc:  # noqa: BLE001 - handler must never raise raw
+        return json.dumps({"error": str(exc)})
+
+
+def handle_clone_voice(args: dict, **kwargs) -> str:  # noqa: ARG001 - registry passes session kwargs
+    """Transcribe, align, and install one voice; never raises raw."""
+    if not (args.get("input_file") or "").strip():
+        return json.dumps({"error": "provide 'input_file' (a WAV reference clip)"})
+    try:
+        cfg = _config()
+        result = register_voice(
+            input_path=args["input_file"],
+            name=args.get("name"),
+            target_dir=args.get("target_dir"),
+            language=args.get("language") or "",
+            overwrite=bool(args.get("overwrite", False)),
+            base_url=cfg["base_url"],
+            voices_dir=cfg["voices_dir"],
+            swap_config=cfg["swap_config"],
+            budget_seconds=cfg["timeout_s"],
+        )
+        return json.dumps(result)
     except Exception as exc:  # noqa: BLE001 - handler must never raise raw
         return json.dumps({"error": str(exc)})
 

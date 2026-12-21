@@ -1,25 +1,30 @@
 # toolbox-audio
 
-Two text-to-speech tools over **llama-swap**'s OpenAI-style audio endpoint.
-Both write a WAV to disk and return its path; the agent delivers it as
-`MEDIA:<path>`. No API key, no separate server — swap must be running.
+Three tools over **llama-swap**'s audio endpoints. Two write a WAV to disk
+and return its path; the third installs a new cloned voice and writes its
+files. The agent delivers audio as `MEDIA:<path>`. No API key, no separate
+server — swap must be running.
 
 | Tool | Model | Shape of the job |
 |---|---|---|
 | `tts_audiobook` | `qwen3_tts` (GPU clone engine) | Long text, expressive read. Slow. |
 | `tts_read` | `pocket_tts` (CPU) | "Read this to me". Fast, never evicts the resident LLM. |
+| `clone_voice` | `qwen3_asr` + `qwen3_forced_aligner` + `qwen3_tts` | Register a WAV clip as a new clone voice (transcribe → align → install). |
 
 ## Files
 
 | File | Contents |
 |---|---|
 | `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
-| `__init__.py` | `register(ctx)`: binds the config resolver, registers the two tools |
-| `tool.py` | the two schemas, their handlers, input resolution, voice validation, config |
-| `audiobook.py` | the logic: sentence-aligned chunking, WAV merge, HTTP, safe saving |
+| `__init__.py` | `register(ctx)`: binds the config resolver, registers the three tools |
+| `tool.py` | the three schemas, their handlers, input resolution, voice validation, config |
+| `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving |
+| `voice_common.py` | shared primitives: WAV validation, slugify, language detection, multipart/model HTTP, atomic writes |
+| `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
 
-`audiobook.py` imports no Hermes code and no third-party package — plain
-`urllib`, `wave`, `json`. It is importable and testable without Hermes.
+`audiobook.py`, `voice_common.py` and `clone_voice.py` import no Hermes code
+and no third-party package — plain `urllib`, `wave`, `json`, `file I/O`.
+They are importable and testable without Hermes.
 
 ## Data flow
 
@@ -42,8 +47,15 @@ agent → registry.dispatch
 The two handlers differ only in which synthesis path they take; everything
 else — input, config, voice, saving, error shaping — is shared behaviour.
 
-Errors are data: both handlers catch `SpeechError` and everything else, and
-return `{"error": "..."}`. Nothing raises out of a handler.
+`clone_voice` (`tool.handle_clone_voice` → `clone_voice.register_voice`, with
+primitives from `voice_common`) is a separate path — transcribe → align →
+install → register. It never renders speech; see
+[docs/voice-registration.md](docs/voice-registration.md) for the endpoint
+contracts, the swap entry, and the reload behavior.
+
+Errors are data: all three handlers catch `VoiceError`/`SpeechError` and
+everything else, and return `{"error": "..."}`. Nothing raises out of a
+handler.
 
 ## Configuration
 
@@ -56,10 +68,16 @@ stored at `plugins.entries.toolbox-audio.settings.*`):
 | `output_dir` | `""` | empty → `~/Music`, resolved per call; `~` is expanded |
 | `voice` | `clara` | default voice for `tts_audiobook`; empty inherits `tts.qwen3_tts.voice` |
 | `voice_read` | `alba` | default voice for `tts_read`; empty inherits `tts.pocket_tts.voice` |
+| `voices_dir` | the qwen3_tts `voices/` folder | clone_voice output folder |
+| `swap_config` | `/mnt/AI/AI_Runtimes/llama-swap/config.yaml` | llama-swap config clone_voice edits (`capabilities.voices`) |
+| `timeout_s` | `300` | clone_voice wall-clock budget (ASR+align+install); keep under the 420 s tool ceiling |
 
 Limits that are code, not config: input capped at 20 000 characters
 (`MAX_INPUT_CHARS`), audiobook chunks at 333 characters, 150 ms of silence
-between chunks, and a 600 s timeout per chunk.
+between chunks, a 600 s timeout per chunk, `clone_voice` capped at 300 s of
+audio (`MAX_REFERENCE_SECONDS`), and PCM-WAV-only input for `clone_voice`
+(swap's upload limit; no ffmpeg dependency). `clone_voice` also has a
+wall-clock budget (`timeout_s`, default 300) under the 420 s tool ceiling.
 
 ## Testing
 
@@ -72,6 +90,19 @@ format-mismatch refusal, `read_file_text`, the `text` XOR `input_file` rule,
 `safe_join` traversal refusal, `save_audio`, slug fallback, config resolution
 with the resolver unbound, and both schemas. No network, no swap.
 
+```bash
+python3 tests/test_voice_common.py
+python3 tests/test_clone_voice.py
+```
+
+`test_voice_common` covers WAV validation, slugify, script-based language
+detection, the multipart encoder, and the HTTP/model-list roundtrip.
+`test_clone_voice` covers `prompt_text` upsert/replace/flatten, the
+swap-config YAML editor (append/no-op/missing list/indent/backup), the full
+flow with faked ASR+align (files, JSON, idempotency, different-clip
+refusal, overwrite, missing-config preflight, budget enforcement, handler
+wiring), the schema, and config defaults. No network, no swap.
+
 ## Install and verify
 
 ```bash
@@ -83,6 +114,9 @@ diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-audio toolbox/audio
 The install clones from git HEAD, so **commit before installing**. `--force`
 keeps files the source no longer has, so remove deleted files from the
 installed copy by hand; the `diff` reports them as `Only in …`.
+
+`hermes plugins validate` audits the three declared tools against the
+registrations; the new `clone_voice` is included.
 
 ## Deliberate choices
 
@@ -108,3 +142,15 @@ installed copy by hand; the `diff` reports them as `Only in …`.
   listed; an unreachable swap is reported by the handler with the URL it
   tried.
 - **One toolset per tool**, so Hermes can toggle them per profile and platform.
+- **Voice code is split common vs pipeline.** `voice_common.py` holds
+  primitives any future voice tool can use; `clone_voice.py` holds the
+  qwen3_asr → aligner → qwen3_tts pipeline. New voice tools should reuse
+  the common layer and add their own pipeline module/test, not grow a
+  shared god-module.
+- **`clone_voice` provisions, it does not synthesize**, and it reaches the
+  aligner only through `/upstream/<model>/...` while editing the swap
+  config's `capabilities.voices` (backup + atomic replace). That config
+  edit is discovery, so synthesis works immediately but the name needs a
+  swap reload to appear in `/v1/audio/voices` (`reload_required`).
+  WAV-only/300 s/no post-processing/idempotency/language details and the
+  endpoint contracts are in [docs/voice-registration.md](docs/voice-registration.md).

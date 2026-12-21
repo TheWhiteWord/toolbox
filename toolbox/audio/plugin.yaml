@@ -1,7 +1,7 @@
 manifest_version: 2
 name: toolbox-audio
-version: 0.3.0
-description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech via the qwen3_tts clone engine. tts_read: fast CPU read-to-file via pocket_tts. No API key; swap must be running."
+version: 0.5.0
+description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech. tts_read: fast CPU read-to-file. clone_voice: install a new clone voice from a WAV reference clip. No API key; swap must be running."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
 tags:
@@ -13,6 +13,7 @@ kind: backend
 provides_tools:
   - tts_audiobook
   - tts_read
+  - clone_voice
 config_schema:
   base_url:
     type: str
@@ -30,3 +31,15 @@ config_schema:
     type: str
     default: ""
     description: "tts_read voice (pocket_tts). Empty inherits tts.pocket_tts.voice from Hermes config, then alba."
+  voices_dir:
+    type: str
+    default: "/mnt/AI/Models/GGUF/Qwen3-TTS-12Hz-1.7B-Base-GGUF/voices"
+    description: "clone_voice output folder. Default: the qwen3_tts model's voices/ folder."
+  swap_config:
+    type: str
+    default: "/mnt/AI/AI_Runtimes/llama-swap/config.yaml"
+    description: "llama-swap config clone_voice updates to add the name to qwen3_tts capabilities.voices."
+  timeout_s:
+    type: int
+    default: 300
+    description: "clone_voice wall-clock budget (ASR+align+install); keep under the 420 s tool ceiling."
