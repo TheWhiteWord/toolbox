@@ -1,7 +1,7 @@
 manifest_version: 2
 name: toolbox-audio
-version: 0.5.0
-description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech. tts_read: fast CPU read-to-file. clone_voice: install a new clone voice from a WAV reference clip. No API key; swap must be running."
+version: 0.6.0
+description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech. tts_read: fast CPU read-to-file. clone_voice: install a new clone voice from a WAV reference clip. voice_design: compose a description/identity/script and optionally verify/refine it with kev. No API key; swap must be running."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
 tags:
@@ -9,11 +9,13 @@ tags:
   - tts
   - audiobook
   - speech
+  - voice-design
 kind: backend
 provides_tools:
   - tts_audiobook
   - tts_read
   - clone_voice
+  - voice_design
 config_schema:
   base_url:
     type: str
@@ -43,3 +45,39 @@ config_schema:
     type: int
     default: 300
     description: "clone_voice wall-clock budget (ASR+align+install); keep under the 420 s tool ceiling."
+  llm_model:
+    type: str
+    default: "qwen-35B-A3B"
+    description: "voice_design description/script generator."
+  decision_model:
+    type: str
+    default: "kev_4b"
+    description: "kev decision model for voice_design verification."
+  fix_model:
+    type: str
+    default: "qwen-35B-A3B"
+    description: "voice_design fixer model."
+  llm_timeout_s:
+    type: int
+    default: 180
+    description: "Per-call voice_design LLM timeout."
+  verify_by_default:
+    type: bool
+    default: false
+    description: "Run kev verification/fixes by default. The q20 verification step is opt-in; when enabled and kev is unavailable the tool errors instead of silently skipping."
+  pass_threshold:
+    type: float
+    default: 0.7
+    description: "kev per-check probability threshold."
+  element_threshold:
+    type: float
+    default: 0.5
+    description: "kev per-element issue probability threshold."
+  max_fix_iterations:
+    type: int
+    default: 2
+    description: "Max verification-fix rounds per call."
+  include_identity_for_reading:
+    type: bool
+    default: false
+    description: "For reading, also generate a ten-trait identity (usually unnecessary; the passage is fixed narration)."

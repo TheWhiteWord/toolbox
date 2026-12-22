@@ -1,6 +1,6 @@
 """toolbox-audio: agent tools on llama-swap's audio models.
 
-Three tools, all writing under a configured folder and returning a path:
+Four tools, all writing under a configured folder and returning a path:
 - ``tts_audiobook`` — long-form expressive read via the qwen3_tts clone
   engine, chunked client-side and merged with a silence gap.
 - ``tts_read`` — fast CPU read-aloud via pocket_tts; the server chunks long
@@ -8,17 +8,15 @@ Three tools, all writing under a configured folder and returning a path:
 - ``clone_voice`` — install a new qwen3_tts voice from a WAV reference clip
   (transcribe with qwen3_asr, align with the forced aligner, write the
   reference + prompt_text entry, update swap's capabilities.voices).
+- ``voice_design`` — compose a description, a ten-trait linguistic identity,
+  and a single-speaker script; verify/refine them with kev (optional) and
+  return the workflow JSON + report for cloning later.
 
-Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``;
-this package is the plugin skin: schemas + config + thin handlers. All speech
-goes through
-llama-swap's OpenAI-style ``/v1/audio/speech`` and transcription/alignment
-endpoints — no Toolbox API, no API key, no separate server. Swap must be
-running.
-
-Settings live in the manifest's ``config_schema`` and are read through
-``ctx.get_config`` — bound into ``tool.py`` here, so the logic module never
-imports Hermes and stays runnable in tests.
+Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``/
+``voice_design.py``; this package is the plugin skin: schemas + config + thin
+handlers. All speech goes through llama-swap's OpenAI-style ``/v1/audio/speech``
+and transcription/alignment endpoints — no Toolbox API, no API key, no separate
+server. Swap must be running.
 """
 
 from __future__ import annotations
@@ -52,8 +50,8 @@ def _core_config(key: str, default=""):
 def register(ctx) -> None:
     from . import tool
     from .tool import (
-        SCHEMA, SCHEMA_READ, SCHEMA_VOICE, check_fn, handle, handle_clone_voice,
-        handle_read,
+        SCHEMA, SCHEMA_READ, SCHEMA_VOICE, SCHEMA_VOICE_DESIGN, check_fn, handle,
+        handle_clone_voice, handle_read, handle_voice_design,
     )
 
     tool.bind_config(lambda key, default: ctx.get_config(key, default))
@@ -82,4 +80,12 @@ def register(ctx) -> None:
         handler=handle_clone_voice,
         check_fn=check_fn,
         emoji="🎙️",
+    )
+    ctx.register_tool(
+        name="voice_design",
+        toolset="voice_design",
+        schema=SCHEMA_VOICE_DESIGN,
+        handler=handle_voice_design,
+        check_fn=check_fn,
+        emoji="🎭",
     )
