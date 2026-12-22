@@ -3,13 +3,14 @@ or under pytest. No Hermes, no network: HTTP paths are not tested here."""
 from __future__ import annotations
 
 import io
+import json
 import sys
 import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from toolbox.audio import tool  # noqa: E402
+from toolbox.audio import audiobook, tool  # noqa: E402
 from toolbox.audio.audiobook import (  # noqa: E402
     merge_wavs,
     read_file_text,
@@ -218,6 +219,58 @@ def test_both_schemas_are_wellformed():
         props = schema["parameters"]["properties"]
         assert all(p.get("description") for p in props.values())
         assert schema["parameters"]["required"] == []
+
+
+def test_voice_and_instruct_are_mutually_exclusive():
+    calls = [
+        lambda: audiobook.synthesize_audiobook(
+            "http://127.0.0.1:8080", "hello", voice="clara", instruct="warm"
+        ),
+        lambda: audiobook.speech(
+            "http://127.0.0.1:8080", "hello", voice="clara", instruct="warm"
+        ),
+    ]
+    for call in calls:
+        try:
+            call()
+        except ValueError as exc:
+            assert "mutually exclusive" in str(exc)
+        else:
+            raise AssertionError("expected ValueError for voice+instruct")
+
+
+def test_tts_audiobook_sends_voice_without_instruct():
+    original = (tool._config, tool.resolve_voice,
+                tool.synthesize_audiobook, tool.save_audio)
+    calls = {}
+    try:
+        setattr(tool, "_config", lambda: {
+            "base_url": "http://127.0.0.1:8080",
+            "output_dir": "/tmp",
+            "voice": "clara",
+        })
+        setattr(tool, "resolve_voice",
+                lambda base, requested, model=None: requested)
+
+        def fake_synth(base_url, text, *, model=None, voice=None,
+                       instruct=None, **kwargs):
+            calls.update({"text": text, "voice": voice, "instruct": instruct})
+            return b"WAV"
+
+        setattr(tool, "synthesize_audiobook", fake_synth)
+        setattr(tool, "save_audio",
+                lambda root, voice, title, wav: Path(root) / "out.wav")
+
+        result = json.loads(tool.handle({
+            "text": "hello", "voice": "clara", "title": "out",
+        }))
+
+        assert calls == {"text": "hello", "voice": "clara", "instruct": None}
+        assert result["voice"] == "clara"
+        assert result["output_path"] == "/tmp/out.wav"
+    finally:
+        (tool._config, tool.resolve_voice,
+         tool.synthesize_audiobook, tool.save_audio) = original
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

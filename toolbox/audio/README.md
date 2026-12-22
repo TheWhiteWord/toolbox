@@ -156,6 +156,9 @@ registrations; `clone_voice` and `voice_design_deliver` are included.
   It does not fall back to a clone, because the card's point is the designed
   voice. If the model is missing, the handler returns the swap's unknown-model
   error instead of silently using `qwen3_tts`.
+- **Voice and instruction are exclusive.** `tts_audiobook` sends `voice` only;
+  `voice_design_deliver` sends `instruct` only. The helpers raise if both are
+  supplied, so the instruction can't silently override a selected voice.
 - **No post-processing.** No normalisation, fade, resampling or MP3 — bytes
   from swap are written as they arrive.
 - **`check_fn` returns `True` unconditionally** so the tools are always

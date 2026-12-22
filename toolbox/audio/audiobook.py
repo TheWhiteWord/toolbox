@@ -154,6 +154,20 @@ def _speech_payload(model: str, text: str, voice: str | None,
     return payload
 
 
+def _reject_voice_and_instruct(voice: str | None, instruct: str | None) -> None:
+    """VoiceDesign uses ``instruct``; clone/Base uses ``voice``.
+
+    The two are mutually exclusive. Sending both would leave the selected
+    voice vs. the instruction ambiguous (some engines let the instruction
+    win), so refuse the combination instead of guessing.
+    """
+    if voice and instruct:
+        raise ValueError(
+            "voice and instruct are mutually exclusive: use 'voice' for an "
+            "existing/clone voice or 'instruct' for VoiceDesign, not both"
+        )
+
+
 def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
            voice: str | None = None, instruct: str | None = None,
            timeout: int = _TIMEOUT) -> bytes:
@@ -165,7 +179,9 @@ def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
 
     ``instruct`` is the Qwen3 VoiceDesign style/voice instruction. It is
     omitted for Base/clone requests, whose voice comes from ``voice``.
+    ``voice`` and ``instruct`` are mutually exclusive.
     """
+    _reject_voice_and_instruct(voice, instruct)
     payload = _speech_payload(model, text, voice, instruct)
     req = urllib.request.Request(
         f"{base_url}/v1/audio/speech",
@@ -217,7 +233,14 @@ def synthesize_audiobook(base_url: str, text: str, *,
                           batch_chars: int = DEFAULT_BATCH_CHARS,
                           silence_ms: int = DEFAULT_SILENCE_MS) -> bytes:
     """High-quality long-file read: split, synthesize each chunk in the same
-    voice, merge with a silence gap. Returns the merged WAV bytes."""
+    voice, merge with a silence gap. Returns the merged WAV bytes.
+
+    ``voice`` and ``instruct`` are mutually exclusive: ``tts_audiobook``
+    passes a voice, ``voice_design_deliver`` passes an instruct without a
+    voice. Supplying both raises instead of letting the instruction override
+    the selected voice.
+    """
+    _reject_voice_and_instruct(voice, instruct)
     chunks = split_text(text, batch_chars)
     if not chunks:
         raise ValueError("No text to synthesize.")
