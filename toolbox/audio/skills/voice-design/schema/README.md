@@ -5,6 +5,9 @@ JSON Schema (draft 2020-12) contracts for the artifacts in the
 included where the file needs them. Use the description schema that
 matches the locked `request.type`; the workflow schema combines them.
 
+The identity schema's option lists are examples, not an exhaustive set:
+blends and mixes are allowed when coherent.
+
 | File | Artifact |
 |---|---|
 | `description.quality.schema.json` | Description fragment, `quality` (voice + text only) |

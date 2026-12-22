@@ -16,15 +16,19 @@ directions. Do not modify the description.
 | Trait | What it controls | Concrete examples | Avoid / contradiction notes |
 |---|---|---|---|
 | `vocabulary` | Word choice, complexity, preferred expressions | "plain Anglo-Saxon words, occasional Latinate terms, no jargon"; "jargon-heavy professional terms with everyday glosses"; "poetic/metaphorical diction" | Bare "complex" or "simple"; mixing registers with no reason; jargon the character wouldn't use |
-| `formality` | Formal, neutral, casual, colloquial | "contracts common, no slang"; "formal, full sentences, no contractions"; "colloquial, slang where natural" | "formal" + heavy slang; "casual" + stiff ceremonial prose; a register that contradicts the setting |
-| `directness` | Blunt, diplomatic, evasive, explanatory | "states it plainly, softens with 'I might be wrong'"; "hedges and defers"; "explains before answering" | "blunt" + "highly diplomatic" with no condition; social adaptation should explain any shift by listener |
-| `expressiveness` | Restrained, animated, understated, emphatic | "understated, few intensifiers"; "animated, frequent emphasis"; "restrained, with occasional bursts" | "animated" + "fully restrained" contradiction; emotion announced in the identity rather than left for the script |
-| `fluency` | Measured, fluent, hesitant, self-correcting | "fluent, rare self-correction"; "measured, occasional pauses"; "hesitant, restarts sentences" | "fluent" + constant hesitation; hesitation as a gimmick; use sparingly and purposefully |
-| `sentence_habits` | Short, elaborate, fragmented, meandering | "mostly short, some long"; "elaborate nested clauses"; "fragmented, staccato"; "meandering with digressions" | "short" + "highly elaborate" with no pattern; a mix is fine if described; avoid uniform sentence length |
+| `formality` | Register and formality level | "contracts common, no slang"; "formal, full sentences, no contractions"; "colloquial, slang where natural" | "formal" + heavy slang; "casual" + stiff ceremonial prose; a register that contradicts the setting |
+| `directness` | Directness and how the person says things | "states it plainly, softens with 'I might be wrong'"; "hedges and defers"; "explains before answering" | "blunt" + "highly diplomatic" with no condition; social adaptation should explain any shift by listener |
+| `expressiveness` | Amount of feeling/show in delivery | "understated, few intensifiers"; "animated, frequent emphasis"; "restrained, with occasional bursts" | "animated" + "fully restrained" contradiction; emotion announced in the identity rather than left for the script |
+| `fluency` | Speech flow and self-correction | "fluent, rare self-correction"; "measured, occasional pauses"; "hesitant, restarts sentences" | "fluent" + constant hesitation; hesitation as a gimmick; use sparingly and purposefully |
+| `sentence_habits` | Sentence length/structure preferences | "mostly short, some long"; "elaborate nested clauses"; "fragmented, staccato"; "meandering with digressions" | "short" + "highly elaborate" with no pattern; a mix is fine if described; avoid uniform sentence length |
 | `verbal_habits` | Fillers, recurring expressions, rhetorical questions | "occasional 'well'/'I mean'"; "recurring 'the thing is'"; "rhetorical questions occasionally"; "none" | Turning a trait into a repetitive tic; use fillers/selectively, never as decoration |
-| `humour` | Dry, sarcastic, playful, dark, absent | "dry, occasional"; "sarcastic under stress"; "playful, light"; "dark, situational"; "absent" | "absent" + "jokey"; sarcasm vs playful confused; humour that clashes with context/emotion |
-| `communication_style` | Analytical, narrative, emotional, pragmatic | "analytical, examples and comparisons"; "narrative, scenes and sequence"; "emotional, feeling-first"; "pragmatic, problem-solution" | Equal 50/50 mixing of all four; pick a dominant style with secondary notes; emotional style should not announce emotions |
+| `humour` | Humour register and frequency | "dry, occasional"; "sarcastic under stress"; "playful, light"; "dark, situational"; "absent" | "absent" + "jokey"; sarcasm vs playful confused; humour that clashes with context/emotion |
+| `communication_style` | Dominant communicative style | "analytical, examples and comparisons"; "narrative, scenes and sequence"; "emotional, feeling-first"; "pragmatic, problem-solution" | Equal 50/50 mixing is a prompt to check coherence, not automatically invalid; a clear dominant impression is useful; emotional style should not announce emotions |
 | `social_adaptation` | How speech changes depending on the listener | "more direct with peers, more measured with authority"; "same register with everyone"; "warmer with family, more formal at work" | A single fixed register when adaptation is implied; contradictory rules without conditions; ignoring the use case's listener |
+
+The example values in the "Concrete examples" column are illustrative, not an
+exhaustive list. Blends and mixes are allowed when coherent; the schema
+describes the same.
 
 Optional `summary`: one sentence, ≤30 words, consistent with the traits.
 The ten traits are required; the summary is optional/recommended. If the
@@ -35,6 +39,7 @@ summary is absent, that is not a failure when all ten traits are complete.
 Use the ten trait keys from the table above. Write each as a short
 behavioral phrase (roughly 8–30 words), not a paragraph and not a bare
 label ("complex", "nice", "dynamic", "good", "strong", "weak").
+Mixing is allowed when coherent; a blend is not a violation by itself.
 Placeholders (`unknown`, `n/a`, `same as description`, empty strings) are
 invalid. Then check that the ten values tell one coherent person with
 this prose pattern:
@@ -49,9 +54,10 @@ pattern is for checking coherence, not for encoding the artifact.
 
 ## Dominant persona and consistency
 
-Choose one dominant communication style and one dominant humour register;
-let secondary traits support it. A 50/50 mix of analytical/narrative/
-emotional/pragmatic is a signal to rebalance, not a richer profile.
+A clear dominant communication style and humour register is useful, but
+blends and mixes are allowed when coherent. A 50/50 mix is a prompt to
+check coherence, not an automatic rejection; secondary traits should
+still support the overall impression.
 
 The identity must agree with the description (who/context/emotion) and the
 type/use_case/length:
@@ -79,7 +85,7 @@ type/use_case/length:
   the script step combines identity + length. Do not pad traits with
   length-based qualifiers.
 
-Resolve contradiction pairs:
+Resolve these only when they conflict; mixing is the default when coherent:
 
 - formal ↔ colloquial/slangy (unless a conditioned social-adaptation rule);
 - blunt ↔ diplomatic/evasive (unless conditioned by listener/context);
@@ -87,7 +93,9 @@ Resolve contradiction pairs:
 - fluent ↔ constant hesitation (unless "rare self-correction");
 - short ↔ highly elaborate (unless a described mix);
 - humour absent ↔ jokey/playful;
-- analytical/narrative/emotional/pragmatic as equal co-dominants.
+- analytical/narrative/emotional/pragmatic as equal co-dominants
+  (allowed when coherent; use a clear dominant impression when one is
+  more useful).
 
 If a caller `linguistic_instruction` conflicts with the description, the
 instruction wins for that trait and report a `conflicts` note (trait,
@@ -99,8 +107,8 @@ description value; do not silently resolve it.
 
 The contract is `../schema/identity.schema.json`: exactly the ten trait keys,
 plus optional `summary`, with every property described in the schema. It
-rejects extra keys, empty strings, and missing required traits. The
-fill-in template above is a writing aid, not the schema. The workflow may
+rejects extra keys, empty strings, and missing required traits. The table
+and prose pattern above are writing aids, not the schema. The workflow may
 also carry `request`, `description`, `script`, and `meta`; for `reading`,
 an explicitly requested identity is still the ten traits, and
 `used_by_script: false` belongs in meta (not inside the identity object).
@@ -110,8 +118,9 @@ an explicitly requested identity is still the ten traits, and
 1. Completeness — all ten traits present, non-empty, no placeholders.
 2. Concreteness — each value is a behavioral phrase, not a bare abstract
    label; evaluative terms are anchored.
-3. Dominant persona — one clear dominant communication style/humour
-   register; secondary traits support it; no equal 50/50 mixing.
+3. Dominant persona — a clear dominant impression is useful, but blends/
+   mixes are allowed when coherent; 50/50 is a prompt to check coherence,
+   not an automatic failure.
 4. Consistency — traits agree with each other and with the description
    (who/context/emotion); use_case/type guidance respected; no
    contradiction pairs.

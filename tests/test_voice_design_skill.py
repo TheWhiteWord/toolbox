@@ -282,6 +282,34 @@ def test_schema_files_are_cross_referenced_and_type_gated():
     assert "skipped" in verification["properties"]["status"]["enum"]
 
 
+def test_identity_schema_descriptions_are_examples_and_allow_mixes():
+    identity = _load_schemas()["identity.schema.json"]
+    top = identity["description"].lower()
+    assert "not an exhaustive" in top
+    assert "blend" in top and "mix" in top
+
+    for trait in identity["required"]:
+        description = identity["properties"][trait]["description"].lower()
+        assert "example" in description, trait
+        assert "blend" in description or "mix" in description or "mixing" in description, trait
+
+    combined = json.dumps(identity["properties"], ensure_ascii=False).lower()
+    for old_restrictive in (
+        "formal, neutral, casual, or colloquial",
+        "blunt, diplomatic, evasive, or explanatory",
+        "restrained, animated, understated, or emphatic",
+        "measured, fluent, hesitant, or self-correcting",
+        "short, elaborate, fragmented, or meandering",
+        "dry, sarcastic, playful, dark, or absent",
+        "analytical, narrative, emotional, or pragmatic",
+    ):
+        assert old_restrictive not in combined, old_restrictive
+
+    reference = _read(SKILL_DIR / "references/linguistic-identity.md").lower()
+    assert "blends and mixes are allowed" in reference
+    assert "not an automatic rejection" in reference
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
