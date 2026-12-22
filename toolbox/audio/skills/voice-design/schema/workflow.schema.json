@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "toolbox-audio/voice-design/workflow.schema.json",
+  "title": "Voice design workflow",
+  "description": "The complete workflow object: the normalized request, the type-gated description, the ten-trait identity (null when skipped, e.g. reading), the script, and optional prompt/meta. Use this as the master contract for the skill output.",
+  "type": "object",
+  "properties": {
+    "request": {
+      "$ref": "#/$defs/request"
+    },
+    "description": {
+      "description": "The final description fragment; the schema matching request.type.",
+      "oneOf": [
+        {
+          "$ref": "description.quality.schema.json"
+        },
+        {
+          "$ref": "description.with_context.schema.json"
+        },
+        {
+          "$ref": "description.with_emotion.schema.json"
+        },
+        {
+          "$ref": "description.both.schema.json"
+        }
+      ]
+    },
+    "identity": {
+      "description": "The ten-trait identity, or null when the identity step was skipped (e.g. reading).",
+      "oneOf": [
+        {
+          "$ref": "identity.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "script": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The final plain-text spoken script, or the bundled reading passage."
+    },
+    "prompt": {
+      "type": "string",
+      "description": "Optional script prompt/reference carried by the workflow."
+    },
+    "meta": {
+      "type": "object",
+      "description": "Optional per-step metadata (description/identity/script).",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "request",
+    "description",
+    "identity",
+    "script"
+  ],
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "request": {
+            "properties": {
+              "type": {
+                "const": "quality"
+              }
+            }
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "then": {
+        "properties": {
+          "description": {
+            "$ref": "description.quality.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "request": {
+            "properties": {
+              "type": {
+                "const": "with_context"
+              }
+            }
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "then": {
+        "properties": {
+          "description": {
+            "$ref": "description.with_context.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "request": {
+            "properties": {
+              "type": {
+                "const": "with_emotion"
+              }
+            }
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "then": {
+        "properties": {
+          "description": {
+            "$ref": "description.with_emotion.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "request": {
+            "properties": {
+              "type": {
+                "const": "both"
+              }
+            }
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "then": {
+        "properties": {
+          "description": {
+            "$ref": "description.both.schema.json"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "description": "The normalized request. Locked fields are type/use_case/length; constraints and random modes are optional.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "quality",
+            "with_context",
+            "with_emotion",
+            "both"
+          ]
+        },
+        "use_case": {
+          "type": "string",
+          "enum": [
+            "conversational",
+            "monologue",
+            "reading"
+          ]
+        },
+        "length": {
+          "type": "string",
+          "enum": [
+            "short",
+            "medium",
+            "long"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "gender": {
+          "type": "string"
+        },
+        "age": {
+          "type": "string"
+        },
+        "ethnicity": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "emotion_instruction": {
+          "type": "string"
+        },
+        "linguistic_instruction": {
+          "type": "string"
+        },
+        "random": {
+          "type": "string"
+        },
+        "verify": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        },
+        "seed": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "use_case",
+        "length"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -11,6 +12,19 @@ sys.path.insert(0, str(ROOT))
 
 SKILL_DIR = ROOT / "toolbox/audio/skills/voice-design"
 SKILL = SKILL_DIR / "SKILL.md"
+SCHEMA_DIR = SKILL_DIR / "schema"
+
+EXPECTED_SCHEMAS = {
+    "description.quality.schema.json",
+    "description.with_context.schema.json",
+    "description.with_emotion.schema.json",
+    "description.both.schema.json",
+    "identity.schema.json",
+    "script.schema.json",
+    "verification.schema.json",
+    "character-card.schema.json",
+    "workflow.schema.json",
+}
 
 
 class _Ctx:
@@ -106,7 +120,7 @@ def test_identity_reference_has_ten_traits_template_and_limits():
         "social_adaptation",
     ):
         assert f"`{trait}`" in text, trait
-    for needle in ("fill-in template", "no script", "no acoustics",
+    for needle in ("filling the traits", "no script", "no acoustics",
                    "used_by_script", "revision contract", "shared checklist"):
         assert needle in text, needle
 
@@ -148,6 +162,124 @@ def test_verification_reference_has_checks_decider_and_set_phrases():
                    "reading path", "independent verification",
                    "skipped", "scope"):
         assert needle in text, needle
+
+
+def _load_schemas():
+    return {
+        path.name: json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(SCHEMA_DIR.glob("*.json"))
+    }
+
+
+def test_skill_references_point_at_schema_folder():
+    skill = _read(SKILL)
+    for needle in (
+        "schema/workflow.schema.json",
+        "schema/character-card.schema.json",
+        "schema/identity.schema.json",
+        "schema/script.schema.json",
+        "schema/verification.schema.json",
+        "schema/README.md",
+    ):
+        assert needle in skill, needle
+
+    description = _read(SKILL_DIR / "references/description.md")
+    for needle in (
+        "../schema/description.quality.schema.json",
+        "../schema/description.with_context.schema.json",
+        "../schema/description.with_emotion.schema.json",
+        "../schema/description.both.schema.json",
+        "../schema/workflow.schema.json",
+    ):
+        assert needle in description, needle
+
+    identity = _read(SKILL_DIR / "references/linguistic-identity.md")
+    assert "../schema/identity.schema.json" in identity
+
+    script = _read(SKILL_DIR / "references/script.md")
+    assert "../schema/script.schema.json" in script
+
+    verification = _read(SKILL_DIR / "references/verification.md")
+    assert "../schema/verification.schema.json" in verification
+
+
+def test_schema_folder_has_complete_json_schemas():
+    files = {path.name for path in SCHEMA_DIR.glob("*.json")}
+    assert files == EXPECTED_SCHEMAS
+    assert (SCHEMA_DIR / "README.md").is_file()
+
+    ids = set()
+    for name, data in _load_schemas().items():
+        assert data["$schema"] == "https://json-schema.org/draft/2020-12/schema", name
+        assert data["title"] and data["description"], name
+        assert data["type"] == "object", name
+        assert data["$id"].startswith("toolbox-audio/voice-design/"), name
+        assert data["$id"] not in ids, name
+        ids.add(data["$id"])
+
+
+def test_schema_required_keys_match_artifacts():
+    schemas = _load_schemas()
+
+    quality = schemas["description.quality.schema.json"]
+    assert set(quality["required"]) == {"voice", "text"}
+    assert set(quality["$defs"]["voice"]["required"]) == {
+        "gender", "age", "pitch", "timbre", "resonance", "texture",
+        "pace", "rhythm", "intonation", "articulation",
+    }
+
+    for name in ("description.with_context.schema.json",
+                 "description.with_emotion.schema.json",
+                 "description.both.schema.json"):
+        assert set(schemas[name]["required"]) >= {"voice", "text"}
+
+    identity = schemas["identity.schema.json"]
+    assert set(identity["required"]) == {
+        "vocabulary", "formality", "directness", "expressiveness",
+        "fluency", "sentence_habits", "verbal_habits", "humour",
+        "communication_style", "social_adaptation",
+    }
+
+    assert set(schemas["script.schema.json"]["required"]) == {"script"}
+    assert set(schemas["verification.schema.json"]["required"]) == {
+        "status", "step", "scope", "mode", "checks", "failed",
+        "feedback", "summary",
+    }
+    assert set(schemas["character-card.schema.json"]["required"]) == {
+        "name", "description", "identity", "script", "meta",
+    }
+    assert set(schemas["character-card.schema.json"]["properties"]["meta"]["required"]) == {
+        "format", "version", "created_at", "audio", "model", "chars", "bytes",
+    }
+    assert set(schemas["workflow.schema.json"]["required"]) == {
+        "request", "description", "identity", "script",
+    }
+
+
+def test_schema_files_are_cross_referenced_and_type_gated():
+    schemas = _load_schemas()
+    card = schemas["character-card.schema.json"]
+    refs = [item["$ref"] for item in card["properties"]["description"]["oneOf"]]
+    assert refs == [
+        "description.quality.schema.json",
+        "description.with_context.schema.json",
+        "description.with_emotion.schema.json",
+        "description.both.schema.json",
+    ]
+    assert card["properties"]["identity"]["$ref"] == "identity.schema.json"
+
+    workflow = schemas["workflow.schema.json"]
+    workflow_text = json.dumps(workflow)
+    for ref in refs + ["identity.schema.json"]:
+        assert ref in workflow_text, ref
+    assert len(workflow["allOf"]) == 4
+    for branch in workflow["allOf"]:
+        assert "if" in branch and "then" in branch
+
+    verification = schemas["verification.schema.json"]
+    assert verification["properties"]["payload"]["$ref"] == "workflow.schema.json"
+    assert verification["properties"]["reason"]["type"] == "string"
+    assert "skipped" in verification["properties"]["status"]["enum"]
 
 
 if __name__ == "__main__":

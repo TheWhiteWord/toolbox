@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "toolbox-audio/voice-design/identity.schema.json",
+  "title": "Voice design linguistic identity",
+  "description": "Ten linguistic traits describing how a person uses language, plus an optional one-sentence summary. No script, first-person narration, acoustic terms, or stage directions. Every required trait is a non-empty behavioral phrase.",
+  "type": "object",
+  "properties": {
+    "vocabulary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Word choice, complexity, and preferred expressions; a behavioral phrase, not a bare 'complex' or 'simple' label."
+    },
+    "formality": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Formal, neutral, casual, or colloquial register, with one concrete example."
+    },
+    "directness": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Blunt, diplomatic, evasive, or explanatory style, with one concrete example."
+    },
+    "expressiveness": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Restrained, animated, understated, or emphatic delivery of feeling; do not announce the emotion."
+    },
+    "fluency": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Measured, fluent, hesitant, or self-correcting speech pattern; hesitation should be purposeful, not a gimmick."
+    },
+    "sentence_habits": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Short, elaborate, fragmented, or meandering sentence habits; a described mix is fine."
+    },
+    "verbal_habits": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Fillers, recurring expressions, or rhetorical questions; use them selectively, never as a repetitive tic."
+    },
+    "humour": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dry, sarcastic, playful, dark, or absent humour; do not mix incompatible registers."
+    },
+    "communication_style": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Analytical, narrative, emotional, or pragmatic dominant style; secondary notes are allowed, equal co-dominance is not."
+    },
+    "social_adaptation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "How speech changes with the listener; explain any conditioned shift rather than asserting one fixed register."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "description": "Optional one-sentence summary of the persona, 30 words or fewer in spirit; absence is not a failure when all ten traits are complete."
+    }
+  },
+  "required": [
+    "vocabulary",
+    "formality",
+    "directness",
+    "expressiveness",
+    "fluency",
+    "sentence_habits",
+    "verbal_habits",
+    "humour",
+    "communication_style",
+    "social_adaptation"
+  ],
+  "additionalProperties": false
+}

@@ -28,6 +28,7 @@ no separate server — swap must be running.
 | `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
 | `skills/voice-design/SKILL.md` | the agent-side orchestrator: four steps/gates, inputs, delivery, iteration, limits |
 | `skills/voice-design/references/*.md` | description, linguistic-identity, script, and verification rules |
+| `skills/voice-design/schema/*.json` | complete JSON Schema contracts: workflow, four description types, identity, script, verification report, and character card |
 
 `audiobook.py`, `voice_common.py` and `clone_voice.py` import no Hermes code
 and no third-party package — plain `urllib`, `wave`, `json`, `file I/O`.

@@ -141,35 +141,20 @@ a progression requires a caller-provided `emotion_instruction`.
 
 ## Output shape
 
-The description fragment (not the whole workflow) is:
-
-```json
-{
-  "voice": {
-    "gender": "...",
-    "age": "...",
-    "pitch": "...",
-    "timbre": "...",
-    "resonance": "...",
-    "texture": "...",
-    "pace": "...",
-    "rhythm": "...",
-    "intonation": "...",
-    "articulation": "...",
-    "name"?: "...",
-    "ethnicity"?: "..."
-  },
-  "text": "one 25–50 word sentence",
-  "context"?: "...",
-  "emotion"?: "..." or ["...", "..."]
-}
-```
+The description fragment must match the schema for its type:
+`../schema/description.quality.schema.json`,
+`../schema/description.with_context.schema.json`,
+`../schema/description.with_emotion.schema.json`, or
+`../schema/description.both.schema.json`. Each file is a complete JSON Schema
+(draft 2020-12) and describes every property, including the optional
+`name`/`ethnicity` labels and the emotion form.
 
 `voice` requires the ten acoustic/identity fields above; `name` and
 `ethnicity` are optional. `context` is required only for `with_context`
 and `both`; `emotion` is required only for `with_emotion` and `both`.
-The workflow also carries `request`, `identity`, `script`, and `meta`; do
-not put those inside the description fragment.
+Do not put `request`, `identity`, `script`, or `meta` inside the description
+fragment; those belong to the workflow contract
+(`../schema/workflow.schema.json`).
 
 Examples:
 

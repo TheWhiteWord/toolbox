@@ -15,7 +15,8 @@ Five tools, all writing under a configured folder and returning a path:
   VoiceDesign from the description, then write ``<name>.wav`` and a
   ``<name>.json`` character card (description, identity, script; no request).
 - The bundled ``voice-design`` skill is the agent-side description → identity
-  → script → verification path, registered explicitly in ``register(ctx)``.
+  → script → verification path, with complete JSON Schema contracts under
+  ``schema/``, registered explicitly in ``register(ctx)``.
 
 Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``/
 ``voice_design.py``; this package is the plugin skin: schemas + config + thin

@@ -70,32 +70,30 @@ chosen.
 
 ## Output shape
 
-Build one workflow object compatible with the tool:
-
-```json
-{
-  "request": {"type": "...", "use_case": "...", "length": "...", "...": "..."},
-  "description": {
-    "voice": {
-      "gender": "...", "age": "...", "pitch": "...", "timbre": "...",
-      "resonance": "...", "texture": "...", "pace": "...", "rhythm": "...",
-      "intonation": "...", "articulation": "...",
-      "name"?: "...", "ethnicity"?: "..."
-    },
-    "text": "one 25–50 word sentence",
-    "context"?: "...",
-    "emotion"?: "..." or ["...", "..."]
-  },
-  "identity": {"vocabulary": "...", "formality": "...", "...": "..."},
-  "script": "plain text",
-  "meta": {"mode": "agent", "schema_version": "1"}
-}
-```
+Build one workflow object compatible with the tool. The complete contract is
+`schema/workflow.schema.json`: request, description, identity, script, and
+optional prompt/meta. Use the type-specific description file that matches
+`request.type`: `schema/description.quality.schema.json`,
+`schema/description.with_context.schema.json`,
+`schema/description.with_emotion.schema.json`, or
+`schema/description.both.schema.json`. The identity contract is
+`schema/identity.schema.json`; the script envelope is
+`schema/script.schema.json`; verification reports use
+`schema/verification.schema.json`; delivered cards use
+`schema/character-card.schema.json`.
 
 Do not add keys the type/schema does not allow. Keep description/identity/script
 immutable during later revisions except the target. Record a reading-only
 identity's `used_by_script: false` in your workflow meta, not inside the
 identity object.
+
+## Schemas
+
+All schema files are complete JSON Schema (draft 2020-12) documents with
+descriptions for every property. The `schema/README.md` index explains which
+file matches which artifact. Treat the schema as the contract, not as a
+shortcut: if a candidate fails its schema, fix the fragment before reporting
+it.
 
 ## Delivery and existing voices
 
@@ -134,10 +132,11 @@ responsibility stays with the caller.
 ## References
 
 - [description](references/description.md) — type gates, field table, one
-  sentence/word count, vague ban, output shape, revision contract.
+  sentence/word count, vague ban, schema contract, revision contract.
 - [linguistic identity](references/linguistic-identity.md) — ten traits,
-  fill-in template, consistency/contradiction rules, no script/acoustics.
+  fill-in template, consistency/contradiction rules, no script/acoustics,
+  identity schema.
 - [script](references/script.md) — length/emotion matrix, type/use-case
-  rules, craft rules, BAD/GOOD, composition template, checklist.
+  rules, craft rules, BAD/GOOD, composition template, checklist, script schema.
 - [verification](references/verification.md) — auto checks, D1–D7/N1–N9,
-  thresholds/decider format, set phrases, loop, reading path.
+  thresholds/decider format, set phrases, loop, reading path, verification schema.

@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "toolbox-audio/voice-design/description.with_emotion.schema.json",
+  "title": "Voice design description — with_emotion",
+  "description": "Description fragment for a with_emotion voice design: who the speaker is, how the voice sounds, how it is delivered, and the static or progressive emotion. No context. The text is one sentence of 25–50 words.",
+  "type": "object",
+  "properties": {
+    "voice": {
+      "$ref": "#/$defs/voice"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One sentence, 25–50 whitespace-separated words. No field labels, bullets, line breaks, or 'Voice: ... / Pace: ...' formatting. No script, first-person narration, quoted speech, stage directions, or meta-text."
+    },
+    "emotion": {
+      "description": "A static emotion string, or an ordered progression of 2–3 emotions in temporal order. A string is static; an array is a progression. Max 3.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 2,
+          "maxItems": 3
+        }
+      ]
+    }
+  },
+  "required": [
+    "voice",
+    "text",
+    "emotion"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "voice": {
+      "type": "object",
+      "description": "Speaker and voice description. The ten required fields are acoustic/identity anchors; name and ethnicity are optional labels.",
+      "properties": {
+        "gender": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Speaker gender, as constrained by the request; used for age/sex coherence."
+        },
+        "age": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Speaker age or age band, as constrained; e.g. 'early thirties', 'fifties'."
+        },
+        "pitch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Register and perceived height: low-registered, mid-low, bright high."
+        },
+        "timbre": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Overall colour: warm, bright, dark, breathy, raspy, gravelly, smooth, nasal."
+        },
+        "resonance": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where the sound sits: chest-forward, head-resonating, masky."
+        },
+        "texture": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Surface/fineness: soft, grainy, silky, rough, strained."
+        },
+        "pace": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Speed: slow, measured, brisk, rapid, hesitant."
+        },
+        "rhythm": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stress/beat pattern: even, variable, elongated, clipped, syncopated."
+        },
+        "intonation": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Pitch movement: flat, gentle rise-fall, emphatic, falling, questioning."
+        },
+        "articulation": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Consonant/verb consonant clarity: crisp, relaxed, soft, precise, mumbly."
+        },
+        "name": {
+          "type": "string",
+          "description": "Optional character label; omit when the caller did not provide one."
+        },
+        "ethnicity": {
+          "type": "string",
+          "description": "Optional ethnicity/accent note; omit when the caller did not provide one. Do not guess a sensitive attribute."
+        }
+      },
+      "required": [
+        "gender",
+        "age",
+        "pitch",
+        "timbre",
+        "resonance",
+        "texture",
+        "pace",
+        "rhythm",
+        "intonation",
+        "articulation"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

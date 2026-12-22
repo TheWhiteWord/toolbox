@@ -233,8 +233,9 @@ the character/content calls for it.
 
 Plain text only: the script, paragraphs allowed, no JSON/markdown/labels.
 Do not include a `script` key in the spoken output; if you are building a
-workflow object, the `script` field carries this text. Keep the
-description/identity unchanged.
+workflow object, the `script` field carries this text and must match
+`../schema/script.schema.json` (`{"script": "..."}` — the envelope, not the
+spoken text). Keep the description/identity unchanged.
 
 ## Shared checklist
 

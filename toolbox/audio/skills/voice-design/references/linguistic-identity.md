@@ -30,36 +30,22 @@ Optional `summary`: one sentence, ≤30 words, consistent with the traits.
 The ten traits are required; the summary is optional/recommended. If the
 summary is absent, that is not a failure when all ten traits are complete.
 
-## Fill-in template
+## Filling the traits
 
-```json
-{
-  "vocabulary": "word choice, complexity, preferred expressions",
-  "formality": "formal / neutral / casual / colloquial, with one example",
-  "directness": "blunt / diplomatic / evasive / explanatory, with one example",
-  "expressiveness": "restrained / animated / understated / emphatic, with one example",
-  "fluency": "measured / fluent / hesitant / self-correcting, with one example",
-  "sentence_habits": "short / elaborate / fragmented / meandering, with one example",
-  "verbal_habits": "fillers, recurring expressions, rhetorical questions, or none",
-  "humour": "dry / sarcastic / playful / dark / absent, with one example",
-  "communication_style": "analytical / narrative / emotional / pragmatic, with one example",
-  "social_adaptation": "how speech changes with the listener, with one example",
-  "summary"?: "one sentence, ≤30 words"
-}
-```
-
-Prose pattern for consistency:
+Use the ten trait keys from the table above. Write each as a short
+behavioral phrase (roughly 8–30 words), not a paragraph and not a bare
+label ("complex", "nice", "dynamic", "good", "strong", "weak").
+Placeholders (`unknown`, `n/a`, `same as description`, empty strings) are
+invalid. Then check that the ten values tell one coherent person with
+this prose pattern:
 
 > This person [vocabulary], [formality], [directness], [expressiveness],
 > [fluency], [sentence_habits], [verbal_habits], [humour],
 > [communication_style], and [social_adaptation].
 
-Use the JSON when the downstream tool needs a fragment; use the prose
-pattern when checking that the ten values tell one coherent person. Every
-value should be a short behavioral phrase (roughly 8–30 words), not a
-paragraph and not a bare label ("complex", "nice", "dynamic", "good",
-"strong", "weak"). Placeholders (`unknown`, `n/a`, `same as description`,
-empty strings) are invalid.
+The fragment is JSON when handed to the tool; `../schema/identity.schema.json`
+defines the exact keys, required properties, and rejections. The prose
+pattern is for checking coherence, not for encoding the artifact.
 
 ## Dominant persona and consistency
 
@@ -111,27 +97,13 @@ description value; do not silently resolve it.
 
 ## Output shape
 
-```json
-{
-  "vocabulary": "...",
-  "formality": "...",
-  "directness": "...",
-  "expressiveness": "...",
-  "fluency": "...",
-  "sentence_habits": "...",
-  "verbal_habits": "...",
-  "humour": "...",
-  "communication_style": "...",
-  "social_adaptation": "...",
-  "summary"?: "..."
-}
-```
-
-Exactly these ten keys, plus optional `summary`; no extra keys. The
-workflow may also carry `request`, `description`, `script`, and `meta`.
-For `reading`, an explicitly requested identity is still the ten traits;
-record `used_by_script: false` in meta and say it is not used by the
-script step.
+The contract is `../schema/identity.schema.json`: exactly the ten trait keys,
+plus optional `summary`, with every property described in the schema. It
+rejects extra keys, empty strings, and missing required traits. The
+fill-in template above is a writing aid, not the schema. The workflow may
+also carry `request`, `description`, `script`, and `meta`; for `reading`,
+an explicitly requested identity is still the ten traits, and
+`used_by_script: false` belongs in meta (not inside the identity object).
 
 ## Shared checklist
 

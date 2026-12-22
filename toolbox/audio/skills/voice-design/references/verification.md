@@ -232,54 +232,32 @@ Representative set phrases:
 
 ## Report shape
 
-Use the same shape as the tool's report, reported in conversation:
+The report must match `../schema/verification.schema.json` (complete JSON
+Schema, every property described). It has:
 
-```json
-{
-  "status": "pass | fail | error",
-  "step": "verification",
-  "scope": "description | script | all",
-  "mode": "decision | skipped",
-  "checks": [
-    {
-      "id": "D2b",
-      "category": "script_description_shared",
-      "applies": true,
-      "method": "decision | auto",
-      "question": "Do quality variations happen naturally?",
-      "decider": "no",
-      "issue_elements": ["quality variation", "monotony"],
-      "set_phrase": "The script does not vary sound and delivery naturally; it reads too uniformly or mechanically.",
-      "passed": false
-    },
-    {
-      "id": "A3",
-      "category": "script_length",
-      "applies": true,
-      "method": "auto",
-      "observed": {"word_count": 310, "range": [190, 270]},
-      "passed": false,
-      "set_phrase": "The script length is outside the target range for medium; adjust the content, not by padding."
-    }
-  ],
-  "failed": ["D2b", "A3"],
-  "feedback": ["...set phrase...", "...set phrase..."],
-  "summary": "2 checks failed: script delivery variation and length.",
-  "meta": {"pass_threshold": 0.70, "element_threshold": 0.50,
-           "iterations": 0, "converged": true}
-}
-```
+- `status`: `pass`, `fail`, `error`, or `skipped` (disabled/unavailable stub).
+- `step`: `verification`; `scope`: `description`, `script`, or `all`;
+  `mode`: `decision` or `skipped`.
+- `checks`: auto and decision entries, each with `id`, `passed`, and the
+  details needed for feedback (`category`, `method`, `question`,
+  `applies`, `decider`, `p_yes`, `threshold`, `issue_elements`,
+  `set_phrase`, `reason`, `target`, `fixable`, `issues`, `warnings`,
+  `details`). Include `applies: false` n/a items for a clear audit.
+- `failed`: failed check IDs; `feedback`: set phrases in the same order;
+  `summary`: human-readable summary; `meta`: run metadata
+  (enabled, iterations, converged, model names, thresholds, question count).
+  `reason` explains a skipped report; `payload` carries the workflow draft
+  when the tool returns it.
 
 `status` is `pass` only if all applicable checks pass; `fail` if any hard
 auto or decision check fails (including loop max reached, with
 `converged: false` and the last draft); `error` for invalid input,
 unavailable verification when requested, malformed answers, state too
-large, scope violation, or an unexpected failure. `checks` includes auto
-and decision checks, with `applies: false` for n/a items (reading); include
-them for a clear audit. `failed` lists IDs; `feedback` lists set phrases
-in the same order. When verification is off, report
-`mode: "skipped"`, `reason: "off_by_default"`, and no full checks; that is
-"not verified by this step", not a semantic pass.
+large, scope violation, or an unexpected failure; `skipped` when
+verification is disabled or unavailable and only a stub is returned.
+When verification is off, report `mode: "skipped"`, `status: "skipped"`,
+`reason: "off_by_default"`, and no full checks; that is "not verified by
+this step", not a semantic pass.
 
 ## Set phrases and the loop
 

@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "toolbox-audio/voice-design/verification.schema.json",
+  "title": "Voice design verification report",
+  "description": "The verification report for a voice-design workflow. It includes auto and decision checks, the failed check IDs, set-phrase feedback, a summary, and run metadata. A skipped verification is reported with mode 'skipped' and no full checks; it is not a semantic pass.",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "error",
+        "skipped"
+      ],
+      "description": "pass when all applicable checks pass; fail when any hard auto or decision check fails; error for invalid input, unavailable verification when requested, malformed answers, state too large, scope violation, or an unexpected failure; skipped when verification is disabled or unavailable and only a stub is returned."
+    },
+    "step": {
+      "type": "string",
+      "const": "verification"
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "description",
+        "script",
+        "all"
+      ],
+      "description": "Which part of the workflow was verified."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "decision",
+        "skipped"
+      ],
+      "description": "decision when the checks ran; skipped when verification was disabled/unavailable and only a stub is returned."
+    },
+    "checks": {
+      "type": "array",
+      "description": "All checks, including applies:false items for a clear audit. Each has an id, a passed boolean/null, and the details needed for feedback.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Check ID, e.g. A1, A2, D1a, D2b, D4c, N3."
+          },
+          "category": {
+            "type": "string",
+            "description": "Check category, e.g. description_instruction, script_description_shared, script_length, naturalness."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short human-readable check title."
+          },
+          "applies": {
+            "type": "boolean",
+            "description": "False for checks that are n/a for this request/type/use_case."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "auto"
+            ],
+            "description": "Whether the check was decided semantically or computed deterministically."
+          },
+          "question": {
+            "type": "string",
+            "description": "The overall question the check answers."
+          },
+          "decider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "yes",
+              "no",
+              null
+            ],
+            "description": "The overall answer; null when the check is not applicable or not run."
+          },
+          "p_yes": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Overall P(yes) when a decision model produced one; null for auto checks or skipped checks."
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The pass threshold used for this check."
+          },
+          "issue_elements": {
+            "type": "array",
+            "description": "Specific issue elements when the overall check fails; each has an element name and optional probability.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "element": {
+                  "type": "string",
+                  "description": "Issue element, e.g. Rhythm, structure, context, emotion progression."
+                },
+                "p_yes": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Element P(yes), when available."
+                }
+              },
+              "required": [
+                "element"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "set_phrase": {
+            "type": "string",
+            "description": "Concrete, actionable feedback phrase for a failed check; empty when the check passes or is not applicable."
+          },
+          "passed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True when the check passes, false when it fails, null when it is not applicable/not run."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason a check is not applicable or was skipped."
+          },
+          "target": {
+            "type": "string",
+            "description": "Workflow part the check targets: description, script, or null."
+          },
+          "fixable": {
+            "type": "boolean",
+            "description": "Whether the check can be fixed by revising the targeted part."
+          },
+          "issues": {
+            "type": "array",
+            "description": "Auto-check issues, each with check/observed/expected details.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "check": {
+                  "type": "string"
+                },
+                "observed": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "object",
+                    "array",
+                    "null"
+                  ]
+                },
+                "expected": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "object",
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Non-fatal warnings attached to the check.",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ]
+            }
+          },
+          "details": {
+            "type": "object",
+            "description": "Structured observations, e.g. word count/range or state sizes.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "id",
+          "passed"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs of failed checks, in report order."
+    },
+    "feedback": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Set phrases for the failed checks, in the same order as failed where one phrase per check."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Human-readable summary, e.g. '2 checks failed: script delivery variation and length.'"
+    },
+    "meta": {
+      "type": "object",
+      "description": "Run metadata: enabled, iterations, convergence, model names, thresholds, and question count.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "converged": {
+          "type": "boolean"
+        },
+        "decision_model": {
+          "type": "string"
+        },
+        "fix_model": {
+          "type": "string"
+        },
+        "pass_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "element_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "questions_asked": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "reason": {
+      "type": "string",
+      "description": "Reason a verification is skipped, e.g. off_by_default."
+    },
+    "payload": {
+      "$ref": "workflow.schema.json",
+      "description": "The workflow draft the report was produced for, when the tool returns it."
+    }
+  },
+  "required": [
+    "status",
+    "step",
+    "scope",
+    "mode",
+    "checks",
+    "failed",
+    "feedback",
+    "summary"
+  ],
+  "additionalProperties": false
+}
