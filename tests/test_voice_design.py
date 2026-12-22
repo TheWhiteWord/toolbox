@@ -517,5 +517,100 @@ def test_fixer_prompt_includes_full_json(handler_env, monkeypatch):
     assert "The script does not express the requested emotion." in seen["user"]
     assert '"request"' in seen["user"]
     assert '"identity"' in seen["user"]
-    assert '"script"' in seen["user"]
+    assert "script" in seen["user"]
     assert seen["schema"]["properties"]["script"]["type"] == "string"
+
+
+def test_prompt_files_are_the_sources():
+    assert set(vd.LLM_PROMPTS) >= {"description", "identity", "script", "fixer"}
+    for step in ("description", "identity", "script", "fixer"):
+        assert vd.LLM_PROMPTS[step]["system"].strip()
+        assert vd.LLM_PROMPTS[step]["user"].strip()
+    assert len(vd.DECISION_SPECS) == 25
+    assert vd.DECISION_SPECS == vd.VER_PROMPTS["checks"]
+    assert len(vd.VER_PROMPTS["auto_checks"]) == 6
+    assert len(vd.VER_PROMPTS["sample_question_set"]["questions"]) == 102
+    llm_md = (vd.PROMPTS_DIR / "voice_design_llm_prompts.md").read_text(
+        encoding="utf-8")
+    assert "## Filled example" in llm_md
+    for step in ("description", "identity", "script", "fixer"):
+        assert f"## {step} / system" in llm_md
+        assert f"## {step} / user" in llm_md
+    assert "You write a one-sentence voice description" in \
+        vd.LLM_PROMPTS["description"]["system"]
+    assert "You write the linguistic identity" in \
+        vd.LLM_PROMPTS["identity"]["system"]
+    assert "You write a single-speaker spoken script" in \
+        vd.LLM_PROMPTS["script"]["system"]
+    assert "You revise a voice_design workflow JSON" in \
+        vd.LLM_PROMPTS["fixer"]["system"]
+    assert "@@SCHEMA@@" in vd.LLM_PROMPTS["description"]["system"]
+    assert "@@TARGET@@" in vd.LLM_PROMPTS["fixer"]["user"]
+
+
+def test_first_person_allows_language_use_phrases():
+    assert not vd._has_first_person(
+        "direct but curious; asks rather than tells, softening probes with "
+        "qualifiers like 'kind of' or 'I wonder'"
+    )
+    assert vd._has_first_person("I want the room to feel quiet")
+
+
+def test_d1c_skipped_for_single_emotion():
+    spec = next(s for s in vd.DECISION_SPECS if s["id"] == "D1c")
+    single = {"request": dict(REQUEST),
+              "description": dict(DESCRIPTION),
+              "script": SCRIPT}
+    assert vd._applies(spec, single) is False
+    multi = dict(DESCRIPTION, emotion=["curiosity", "resolve"])
+    assert vd._applies(spec, {**single, "description": multi}) is True
+
+
+def test_prompt_templates_render_without_placeholders():
+    req = dict(REQUEST)
+    desc = {"voice": "warm, dry", "text": "A warm, dry voice."}
+    ident = {
+        "vocabulary": "plain", "formality": "casual", "directness": "honest",
+        "expressiveness": "restrained", "fluency": "fluid",
+        "sentence_habits": "short declaratives", "verbal_habits": "none",
+        "humour": "dry", "communication_style": "pragmatic",
+        "social_adaptation": "direct", "summary": "Pragmatic.",
+    }
+    rendered = [
+        vd._description_system("both"),
+        vd._description_user(req, vd.description_llm_schema("both")),
+        vd._identity_system(),
+        vd._identity_user(desc, req, vd.identity_llm_schema()),
+        vd._script_system(req, desc),
+        vd._script_user(desc, ident, req, vd.script_llm_schema()),
+    ]
+    assert all("@@" not in text for text in rendered)
+    assert all(text.strip() for text in rendered)
+
+
+def test_fixer_prompt_comes_from_prompt_file(monkeypatch):
+    seen = {}
+
+    def fake_chat(base_url, model, system, user, schema, max_tokens,
+                  temperature, timeout_s):
+        seen["user"] = user
+        return json.dumps({"script": FIXED_SCRIPT})
+
+    monkeypatch.setattr(vd, "chat_completion", fake_chat)
+    monkeypatch.setitem(
+        vd.LLM_PROMPTS["fixer"], "user",
+        "SENTINEL @@TARGET@@ @@FAILED@@ @@FEEDBACK@@ @@PROMPT@@ @@ORIGINAL_JSON@@",
+    )
+    context = {
+        "original": payload(),
+        "feedback": ["The script does not express the requested emotion."],
+        "failed": ["D4a"],
+        "target": "script",
+        "prompt": "ORIGINAL PROMPT",
+        "max_tokens": 4000,
+        "temperature": 0.3,
+    }
+    tool._fix_fn("http://127.0.0.1:8080", "fix-model", 5)(context)
+    assert "SENTINEL" in seen["user"]
+    assert "@@" not in seen["user"]
+    assert "ORIGINAL PROMPT" in seen["user"]

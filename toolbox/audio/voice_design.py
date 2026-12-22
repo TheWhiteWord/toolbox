@@ -1,9 +1,10 @@
 """voice_design: description -> linguistic identity -> script -> verification.
 
 Hermes-free, stdlib only. The plugin layer supplies HTTP-backed callables
-(``llm_fn``/``kev_fn``/``fix_fn``); tests inject fakes. All prompts and
-schemas are derived from the temporary specs in ``toolbox/audio/task/`` and
-the rules files in ``docs/``.
+(``llm_fn``/``kev_fn``/``fix_fn``); tests inject fakes. LLM prompts live in
+``prompts/voice_design_llm_prompts.md`` (readable Markdown) and the
+verification question specs live in ``prompts/voice_design_ver_prompts``
+(JSON).
 
 Flow:
 1. normalize/validate the request (no LLM on input errors);
@@ -12,7 +13,7 @@ Flow:
    unless explicitly included);
 4. script (single speaker, length/emotion-depth cell, reading = bundled
    Hemingway passage);
-5. verification (auto A1-A5/R1, then optional kev_4b D1-D7/N, then an
+5. verification (auto A1-A5/R1, then optional kev_4b D1a-D6b/N1-N9, then an
    optional fixer loop). Verification is OFF by default; when enabled and
    kev is unavailable the run raises ``verification_unavailable`` instead
    of degrading.
@@ -26,6 +27,60 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable, Any
+
+# ── prompt files ─────────────────────────────────────────────────────────
+
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+
+
+def _load_llm_prompts() -> dict[str, dict[str, str]]:
+    """Load the human-readable Markdown prompt templates."""
+    path = PROMPTS_DIR / "voice_design_llm_prompts.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"missing voice_design prompt file: {path}") from exc
+    prompts: dict[str, dict[str, str]] = {}
+    for step in ("description", "identity", "script", "fixer"):
+        prompts[step] = {}
+        for part in ("system", "user"):
+            match = re.search(
+                rf"^##\s+{step}\s*/\s*{part}\s*$\s*"
+                r"```[A-Za-z]*\n(?P<text>.*?)\n```",
+                text, re.MULTILINE | re.DOTALL,
+            )
+            if not match:
+                raise RuntimeError(
+                    f"missing prompt section {step}/{part} in {path}"
+                )
+            prompts[step][part] = match.group("text").rstrip("\n")
+    return prompts
+
+
+def _load_ver_prompts() -> dict:
+    path = PROMPTS_DIR / "voice_design_ver_prompts"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise RuntimeError(f"missing voice_design prompt file: {path}") from exc
+    except ValueError as exc:
+        raise RuntimeError(f"invalid voice_design prompt file {path}: {exc}") from exc
+
+
+LLM_PROMPTS = _load_llm_prompts()
+VER_PROMPTS = _load_ver_prompts()
+
+
+def _render(template: str, values: dict[str, str] | None = None) -> str:
+    out = template
+    for key, value in (values or {}).items():
+        out = out.replace(f"@@{key}@@", str(value))
+    return out
+
+
+def render_prompt(template: str, values: dict[str, str] | None = None) -> str:
+    """Render a prompt template from prompts/voice_design_llm_prompts.md."""
+    return _render(template, values)
 
 # ── constants / defaults ────────────────────────────────────────────────
 
@@ -81,6 +136,10 @@ SCRIPT_META_RE = re.compile(
     r"stage\s+direction|prompt|voice\s+design)\b", re.I,
 )
 FIRST_PERSON_RE = re.compile(r"\b(?:I|my|me|mine)\b", re.I)
+FIRST_PERSON_LANGUAGE_RE = re.compile(
+    r"\b(?:I\s+wonder|if\s+I|I\s+mean|I\s+think|I\s+guess|"
+    r"if\s+my|for\s+my|to\s+my|my\s+own)\b", re.I,
+)
 
 
 def has_label(text: str) -> bool:
@@ -197,7 +256,10 @@ def _has_script_meta(text: str) -> bool:
 
 
 def _has_first_person(text: str) -> bool:
-    return bool(FIRST_PERSON_RE.search(str(text)))
+    value = str(text)
+    if FIRST_PERSON_LANGUAGE_RE.search(value):
+        value = FIRST_PERSON_LANGUAGE_RE.sub(" ", value)
+    return bool(FIRST_PERSON_RE.search(value))
 
 
 def _is_placeholder(value: str) -> bool:
@@ -421,58 +483,55 @@ def _description_system(type_: str) -> str:
         "both": "Include a non-empty context and an emotion (string or 1-3 "
         "list).",
     }[type_]
-    return f"""You write a one-sentence voice description for Qwen3 TTS VoiceDesign.
-
-Output JSON only, matching this schema:
-{json.dumps(description_llm_schema(type_), ensure_ascii=False, indent=2)}
-
-Who (name/gender/age/ethnicity if provided) -> Sound (pitch, timbre,
-resonance, texture) -> Delivery (pace, rhythm, intonation, articulation) ->
-Feeling (emotion, static or ordered progression) -> Context (role/setting).
-{gates}
-
-Rules:
-- One sentence, 25-50 words. No field labels, bullets, line breaks, or
-  "Voice: ... / Pace: ..." formatting.
-- Use concrete acoustic words: deep, raspy, measured, dry, grainy, warm,
-  breathy, brisk, syncopated. Avoid vague evaluators: nice, good, pleasant,
-  beautiful, engaging as standalone terms.
-- No script, no first-person narration, no quoted speech, no stage
-  directions, no meta-text about the description/AI/TTS.
-- Fill gaps consistently with the constraints. Do not change type,
-  use_case, length, or pins. Do not add a second emotion/context.
-- Emotion: a string is static; a list is a progression in order (max 3).
-  A single emotion stays single unless the instruction describes a
-  progression. A list of 2-3 is only for a progression.
-- Context is a role/setting, not a script or a first-person line.
-- Return only JSON matching the schema. If a repair message is supplied,
-  fix only the listed issues and preserve all other fields/locked values."""
+    return render_prompt(
+        LLM_PROMPTS["description"]["system"],
+        {
+            "SCHEMA": json.dumps(description_llm_schema(type_),
+                                 ensure_ascii=False, indent=2),
+            "GATE": gates,
+        },
+    )
 
 
 def _description_user(req: dict, schema: dict, previous: dict | None = None,
                      issues: list[dict] | None = None) -> str:
-    lines = [
-        "Request:",
-        json.dumps({k: v for k, v in req.items() if k not in ("model", "seed")},
-                   ensure_ascii=False, indent=2),
-        "",
-        "Return only the JSON object: {voice, text" +
-        (", context" if req["type"] in ("with_context", "both") else "") +
-        (", emotion" if req["type"] in ("with_emotion", "both") else "") + "}.",
-        "",
-        "Examples by type:",
-    ]
-    for key in ("quality", "with_context", "with_emotion", "both"):
-        lines.append(f"- {key}: {_DESC_EXAMPLES[key]}")
-    lines += ["", "Fill any gaps consistently and assemble one sentence, 25-50 words."]
+    request = json.dumps(
+        {k: v for k, v in req.items() if k not in ("model", "seed")},
+        ensure_ascii=False, indent=2,
+    )
+    return_keys = "{voice, text"
+    if req["type"] in ("with_context", "both"):
+        return_keys += ", context"
+    if req["type"] in ("with_emotion", "both"):
+        return_keys += ", emotion"
+    return_keys += "}."
+    examples = "\n".join(
+        f"- {key}: {_DESC_EXAMPLES[key]}"
+        for key in ("quality", "with_context", "with_emotion", "both")
+    )
+    repair = ""
     if previous is not None:
-        lines += ["", "Previous output:", json.dumps(previous, ensure_ascii=False, indent=2)]
-        lines += ["", "Failed checks:"]
-        lines.extend(f"- {i.get('check')}: observed={i.get('observed')} "
-                     f"expected={i.get('expected')}" for i in (issues or []))
-        lines += ["", "Fix only those issues; preserve all other fields and "
-                     "locked values. Return only JSON matching the schema."]
-    return "\n".join(lines)
+        repair = (
+            "\n\nPrevious output:\n"
+            f"{json.dumps(previous, ensure_ascii=False, indent=2)}\n\n"
+            "Failed checks:\n"
+            + "\n".join(
+                f"- {i.get('check')}: observed={i.get('observed')} "
+                f"expected={i.get('expected')}"
+                for i in (issues or [])
+            )
+            + "\n\nFix only those issues; preserve all other fields and "
+            "locked values. Return only JSON matching the schema."
+        )
+    return render_prompt(
+        LLM_PROMPTS["description"]["user"],
+        {
+            "REQUEST": request,
+            "RETURN_KEYS": return_keys,
+            "EXAMPLES": examples,
+            "REPAIR_BLOCK": repair,
+        },
+    )
 
 
 def _description_issues(obj: Any, req: dict) -> list[dict]:
@@ -636,66 +695,48 @@ _IDENTITY_EXAMPLES = """{
 
 
 def _identity_system() -> str:
-    return f"""You write the linguistic identity (ten traits) for a TTS voice script.
-
-Output JSON only, matching this schema:
-{json.dumps(identity_llm_schema(), ensure_ascii=False, indent=2)}
-
-Traits:
-- vocabulary: word choice, complexity, preferred expressions
-- formality: formal/neutral/casual/colloquial
-- directness: blunt/diplomatic/evasive/explanatory
-- expressiveness: restrained/animated/understated/emphatic
-- fluency: measured/fluent/hesitant/self-correcting
-- sentence_habits: short/elaborate/fragmented/meandering
-- verbal_habits: fillers, recurring expressions, rhetorical questions
-- humour: dry/sarcastic/playful/dark/absent
-- communication_style: analytical/narrative/emotional/pragmatic
-- social_adaptation: how speech changes with the listener
-- summary: optional one sentence, <=30 words
-
-Rules:
-- Each value is a short behavioral phrase (roughly 8-30 words), not a
-  paragraph and not a bare label ("complex", "nice", "dynamic").
-- One dominant communication style/humour register; secondary traits
-  support it. Do not mix all styles 50/50.
-- Be consistent with the description (who/context/emotion) and the
-  type/use_case/length. Do not encode script content or acoustic terms
-  (pitch/timbre/resonance/texture/pace/rhythm/intonation/articulation);
-  those belong to the description.
-- No script, no first-person narration, no quoted speech, no stage
-  directions. Do not modify the description.
-- Fill every trait. No placeholders ("unknown", "n/a", "same as description").
-- Return only JSON matching the schema. If a repair message is supplied,
-  fix only the listed issues."""
+    return render_prompt(
+        LLM_PROMPTS["identity"]["system"],
+        {"SCHEMA": json.dumps(identity_llm_schema(), ensure_ascii=False, indent=2)},
+    )
 
 
 def _identity_user(description: dict, req: dict, schema: dict,
                    linguistic_instruction: str | None = None,
                    previous: dict | None = None,
                    issues: list[dict] | None = None) -> str:
-    lines = [
-        "Description fragment:",
-        json.dumps(description, ensure_ascii=False, indent=2),
-        "",
-        "Request:",
-        json.dumps({k: v for k, v in req.items() if k not in ("model", "seed")},
-                   ensure_ascii=False, indent=2),
-    ]
+    request = json.dumps(
+        {k: v for k, v in req.items() if k not in ("model", "seed")},
+        ensure_ascii=False, indent=2,
+    )
+    ling = ""
     if linguistic_instruction:
-        lines += ["", f"Linguistic instruction (constraint, not a script):",
-                  linguistic_instruction]
-    lines += ["", "Return all ten traits + optional summary, consistent with "
-                 "the description and constraints. Do not rewrite the description.",
-              "", "Example:", _IDENTITY_EXAMPLES]
+        ling = ("Linguistic instruction (constraint, not a script):\n"
+                f"{linguistic_instruction}\n")
+    repair = ""
     if previous is not None:
-        lines += ["", "Previous output:", json.dumps(previous, ensure_ascii=False, indent=2)]
-        lines += ["", "Failed checks:"]
-        lines.extend(f"- {i.get('check')}: observed={i.get('observed')} "
-                     f"expected={i.get('expected')}" for i in (issues or []))
-        lines += ["", "Fix only those issues; preserve the other traits and "
-                     "the description. Return only JSON matching the schema."]
-    return "\n".join(lines)
+        repair = (
+            "\n\nPrevious output:\n"
+            f"{json.dumps(previous, ensure_ascii=False, indent=2)}\n\n"
+            "Failed checks:\n"
+            + "\n".join(
+                f"- {i.get('check')}: observed={i.get('observed')} "
+                f"expected={i.get('expected')}"
+                for i in (issues or [])
+            )
+            + "\n\nFix only those issues; preserve the other traits and "
+            "the description. Return only JSON matching the schema."
+        )
+    return render_prompt(
+        LLM_PROMPTS["identity"]["user"],
+        {
+            "DESCRIPTION": json.dumps(description, ensure_ascii=False, indent=2),
+            "REQUEST": request,
+            "LINGUISTIC_INSTRUCTION": ling,
+            "EXAMPLES": _IDENTITY_EXAMPLES,
+            "REPAIR_BLOCK": repair,
+        },
+    )
 
 
 def _identity_issues(obj: Any, description: dict, req: dict) -> list[dict]:
@@ -780,42 +821,21 @@ def compose_identity(description: dict, req: dict, llm_fn,
 
 # ── script step ─────────────────────────────────────────────────────────
 
-_SCRIPT_SYSTEM_TEMPLATE = """You write a single-speaker spoken script for one TTS voice.
+def _script_system(req: dict, description: dict) -> str:
+    return render_prompt(
+        LLM_PROMPTS["script"]["system"],
+        {
+            "OUTPUT_JSON": '{"script": "<plain spoken text>"}',
+            "TYPE": req["type"],
+            "USE_CASE": req["use_case"],
+            "LENGTH": req["length"],
+            "DEPTH_CELL": _depth_cell(req, description),
+            "TYPE_RULES": _type_rules(req, description),
+            "USE_CASE_RULES": _use_case_rules(req["use_case"]),
+        },
+    )
 
-Output JSON only: {{"script": "<plain spoken text>"}}.
 
-Type: {type_} | Use case: {use_case} | Length: {length}
-Emotion-depth cell: {depth_cell}
-
-Type rules:
-{type_rules}
-
-Use-case rules:
-{use_case_rules}
-
-Common craft rules:
-- Write for the ear, not the eye. Spoken language; vary sentence length,
-  structure, and completeness. Use contractions/colloquialisms where the
-  character fits.
-- Occasional repetitions, reformulations, self-corrections, fragments are
-  fine; do not make every sentence equally polished. Use fillers/hesitations
-  selectively and purposefully, never as decoration.
-- Embody, do not state, context/emotion/traits. BAD: "I am a ballet dancer."
-  GOOD: "Music just moves something in me, I can't describe it." BAD:
-  "I am sad." GOOD: "I don't know. I just feel the world is working against
-  me at the moment." Incidental use of a context/emotion word in natural
-  content is allowed; the direct declaration is not.
-- Single speaker only. No other voices, no dialogue turns, no stage
-  directions, no labels, no meta-text. Conversational addresses an implied
-  listener, not a second character.
-- Natural beginning/end: start in motion; no forced greeting/purpose
-  statement/summary/moral/memorable line. End on a completed thought, quiet
-  observation, unresolved idea, or "said enough".
-- No labels/stage directions/markdown/JSON. Plain text, paragraphs allowed.
-- Match the length/depth cell. Do not pad with filler; add substantive
-  content or trim.
-- Do not rewrite the description/identity. Return only {{"script": "..."}}.
-  If a repair message is supplied, fix only the listed issues."""
 
 
 def _depth_cell(req: dict, description: dict) -> str:
@@ -868,42 +888,37 @@ def _script_user(description: dict, identity: dict | None, req: dict,
                  schema: dict, linguistic_instruction: str | None = None,
                  previous: dict | None = None,
                  issues: list[dict] | None = None) -> str:
-    lines = [
-        "Description fragment:",
-        json.dumps(description, ensure_ascii=False, indent=2),
-        "",
-        "Identity:",
-        json.dumps(identity or {}, ensure_ascii=False, indent=2),
-        "",
-        "Request:",
-        json.dumps({k: v for k, v in req.items() if k not in ("model", "seed")},
-                   ensure_ascii=False, indent=2),
-    ]
+    request = json.dumps(
+        {k: v for k, v in req.items() if k not in ("model", "seed")},
+        ensure_ascii=False, indent=2,
+    )
+    ling = ""
     if linguistic_instruction:
-        lines += ["", f"Linguistic instruction (constraint):", linguistic_instruction]
-    lines += [
-        "",
-        "Write only the spoken script. Single speaker, first-person voice, "
-        "no labels/stage directions. Embody, do not state, the "
-        "context/emotion/traits. Match the length/depth cell. Return only "
-        '{"script": "..."}.',
-        "",
-        "BAD/GOOD:",
-        '- Context BAD: "I am a ballet dancer." GOOD: "Music just moves '
-        'something in me, I can\'t describe it. It\'s a part of my life."',
-        '- Emotion BAD: "I am sad." GOOD: "I don\'t know. I just feel the '
-        'world is working against me at the moment."',
-        "",
-        "Return only JSON matching the schema.",
-    ]
+        ling = (f"Linguistic instruction (constraint):\n{linguistic_instruction}\n")
+    repair = ""
     if previous is not None:
-        lines += ["", "Previous output:", json.dumps(previous, ensure_ascii=False, indent=2)]
-        lines += ["", "Failed checks:"]
-        lines.extend(f"- {i.get('check')}: observed={i.get('observed')} "
-                     f"expected={i.get('expected')}" for i in (issues or []))
-        lines += ["", "Fix only those issues; preserve the length/depth/type/"
-                     "use_case and single-speaker/no-labels rules. Return only JSON."]
-    return "\n".join(lines)
+        repair = (
+            "\n\nPrevious output:\n"
+            f"{json.dumps(previous, ensure_ascii=False, indent=2)}\n\n"
+            "Failed checks:\n"
+            + "\n".join(
+                f"- {i.get('check')}: observed={i.get('observed')} "
+                f"expected={i.get('expected')}"
+                for i in (issues or [])
+            )
+            + "\n\nFix only those issues; preserve the length/depth/type/"
+            "use_case and single-speaker/no-labels rules. Return only JSON."
+        )
+    return render_prompt(
+        LLM_PROMPTS["script"]["user"],
+        {
+            "DESCRIPTION": json.dumps(description, ensure_ascii=False, indent=2),
+            "IDENTITY": json.dumps(identity or {}, ensure_ascii=False, indent=2),
+            "REQUEST": request,
+            "LINGUISTIC_INSTRUCTION": ling,
+            "REPAIR_BLOCK": repair,
+        },
+    )
 
 
 def _script_issues(script: str, req: dict, description: dict) -> list[dict]:
@@ -990,14 +1005,7 @@ def compose_script(description: dict, identity: dict | None, req: dict, llm_fn,
             },
         }
     schema = script_llm_schema()
-    system = _SCRIPT_SYSTEM_TEMPLATE.format(
-        type_=req["type"],
-        use_case=req["use_case"],
-        length=req["length"],
-        depth_cell=_depth_cell(req, description),
-        type_rules=_type_rules(req, description),
-        use_case_rules=_use_case_rules(req["use_case"]),
-    )
+    system = _script_system(req, description)
     user = _script_user(description, identity, req, schema, linguistic_instruction)
     attempts = 0
     obj: dict | None = None
@@ -1040,222 +1048,15 @@ def compose_script(description: dict, identity: dict | None, req: dict, llm_fn,
 
 # ── verification: decision question specs ──────────────────────────────
 
-def _spec(id_, category, question, elements, set_phrase, target,
-          fixable=True, default_elements=None):
-    return {
-        "id": id_,
-        "category": category,
-        "question": question,
-        "elements": elements,
-        "default_elements": default_elements or elements,
-        "set_phrase": set_phrase,
-        "target": target,
-        "fixable": fixable,
-    }
+# ── verification: decision question specs ──────────────────────────────
+# The canonical specs live in prompts/voice_design_ver_prompts so the
+# questions, elements, set phrases, and targets are reviewable data rather
+# than code. Runtime applicability (type/use_case/reading) stays in
+# _applies below.
+
+DECISION_SPECS = list(VER_PROMPTS["checks"])
 
 
-def _decision_specs() -> list[dict]:
-    specs = [
-        _spec(
-            "D1a", "description_instruction",
-            "Does the description include every element instructed by the request "
-            "(speaker gender/age/ethnicity/name, context, emotion(s), and the "
-            "use_case/length implications) without omitting a required one?",
-            ["name", "gender", "age", "ethnicity", "context", "emotion(s)",
-             "use_case/length implications"],
-            "The description does not include the instructed <element>.",
-            "description",
-        ),
-        _spec(
-            "D1b", "description_instruction",
-            "Does the description avoid adding a conflicting element (e.g., a "
-            "different age/gender, a contradicting context, a contradictory "
-            "emotion progression)?",
-            ["age", "gender", "ethnicity", "context", "emotion(s)",
-             "use_case/length"],
-            "The description adds a conflicting <element> that does not match "
-            "the instructions.",
-            "description",
-        ),
-        _spec(
-            "D1c", "description_instruction",
-            "For emotion types, does the description represent a single emotion "
-            "as static and a list as a progression in the stated order?",
-            ["emotion order", "static vs progression"],
-            "The description does not present the emotion(s) as a progression "
-            "in the stated order.",
-            "description",
-        ),
-        _spec(
-            "D2a", "script_description_shared",
-            "Is the script coherent with the character traits in the "
-            "description/identity (age, sex, voice/identity, communication "
-            "style)?",
-            ["traits/coherence", "age/sex", "voice/identity", "communication style"],
-            "The script is not coherent with the character traits in the "
-            "description/identity.",
-            "script",
-        ),
-        _spec(
-            "D2b", "script_description_shared",
-            "Do quality variations (sound and delivery) happen naturally in "
-            "the script, rather than uniformly or mechanically?",
-            ["quality variation", "monotony", "mechanical delivery", "pacing"],
-            "The script does not vary sound and delivery naturally; it reads "
-            "too uniformly or mechanically.",
-            "script",
-        ),
-        _spec(
-            "D2c", "script_description_shared",
-            "Are character traits expressed in the content naturally rather "
-            "than exposed/declared directly?",
-            ["exposure", "declaration", "telling vs showing"],
-            "The script states character traits directly instead of expressing "
-            "them in the content.",
-            "script",
-        ),
-        _spec(
-            "D3a", "script_description_context",
-            "Is the context embodied in the content (inferable from details, "
-            "action, imagery) rather than stated or explained?",
-            ["context", "exposition", "telling"],
-            "The context is not embodied in the content; it is stated or "
-            "explained rather than inferred.",
-            "script",
-        ),
-        _spec(
-            "D3b", "script_description_context",
-            "Does the script avoid direct statements that identify the "
-            "character's role/context (e.g., \"I am a ballet dancer\")?",
-            ["direct statement", "context name", "exposition"],
-            "The script directly identifies the character's context/role "
-            "(e.g., \"I am a ...\") instead of showing it.",
-            "script",
-        ),
-        _spec(
-            "D4a", "script_description_emotion",
-            "Is each requested emotion present/expressible in the content, in "
-            "the stated order/progression?",
-            ["each emotion", "order", "static vs progression"],
-            "The script does not express the requested emotion(s) in the "
-            "stated order/progression.",
-            "script",
-        ),
-        _spec(
-            "D4b", "script_description_emotion",
-            "Are the emotions expressed in the content naturally rather than "
-            "stated/declared (e.g., \"I am sad\")?",
-            ["exposure", "declaration", "telling vs showing"],
-            "The script states the emotion directly instead of expressing it "
-            "in the content.",
-            "script",
-        ),
-        _spec(
-            "D4c", "script_description_emotion",
-            "Does the script provide the range/depth required by the length x "
-            "emotion-count cell (short/medium/long x single/multiple)?",
-            ["per-emotion depth", "overall depth", "length/depth balance"],
-            "The script does not provide enough range/depth for <emotion(s)> "
-            "at <length>; the depth is too shallow or too uneven for this "
-            "length.",
-            "script",
-        ),
-        _spec(
-            "D4d", "script_description_emotion",
-            "For multiple emotions, are the transitions smooth, motivated, and "
-            "non-abrupt?",
-            ["transitions", "abrupt shifts", "motivation"],
-            "The transitions between emotions are abrupt, unclear, or not "
-            "motivated by the content.",
-            "script",
-        ),
-        _spec(
-            "D5a", "script_description_both",
-            "Does the context motivate/illuminate the emotions and their "
-            "transitions, making them highly relevant to the context?",
-            ["context-emotion relevance", "motivation", "transitions"],
-            "The emotions and transitions are not sufficiently motivated by "
-            "or relevant to the context.",
-            "script",
-        ),
-        _spec(
-            "D5b", "script_description_both",
-            "Does the script portray the emotions through content tied to the "
-            "context, rather than generic emotion statements?",
-            ["portrayal", "generic emotion", "context relevance"],
-            "The script uses generic emotion statements instead of portraying "
-            "the emotions through context-relevant content.",
-            "script",
-        ),
-        _spec(
-            "D6a", "use_case",
-            "Does the script read as natural conversational speech addressed "
-            "to an implied listener, not a two-person dialogue or an essay?",
-            ["use_case", "address", "dialogue", "structure"],
-            "The script does not match the conversational use case; it reads "
-            "as a dialogue, essay, or formal speech.",
-            "script",
-        ),
-        _spec(
-            "D6b", "use_case",
-            "Does the script read as a monologue with organic thought "
-            "progression, not an essay or scripted speech?",
-            ["use_case", "thought progression", "structure"],
-            "The script does not match the monologue use case; it reads as an "
-            "essay, scripted speech, or lacks organic thought progression.",
-            "script",
-        ),
-    ]
-
-    naturalness = [
-        ("N1", "Does this sound like a particular person speaking, rather than "
-              "generic AI-generated dialogue?",
-         ["personhood", "generic AI register"],
-         "The script sounds like generic AI-generated dialogue rather than a "
-         "particular person."),
-        ("N2", "Is the vocabulary and sentence construction consistent with "
-              "the character's personality?",
-         ["vocabulary", "sentence construction", "personality consistency"],
-         "The vocabulary and sentence construction are not consistent with "
-         "the character's personality."),
-        ("N3", "Does the speech have natural variation in sentence length, "
-              "rhythm, structure, and expressiveness?",
-         ["sentence length", "rhythm", "structure", "expressiveness"],
-         "The script lacks natural variation in sentence length, rhythm, "
-         "structure, and expressiveness."),
-        ("N4", "Are hesitations, fillers, repetitions, and digressions natural "
-              "and purposeful rather than mechanically inserted?",
-         ["hesitations", "fillers", "repetitions", "digressions",
-          "mechanical insertion"],
-         "Hesitations, fillers, repetitions, or digressions feel mechanically "
-         "inserted rather than natural."),
-        ("N5", "Does the speech feel spoken rather than written?",
-         ["spoken vs written", "polish", "eloquence"],
-         "The script feels written rather than spoken."),
-        ("N6", "Are there passages that sound unnecessarily polished, "
-              "theatrical, explanatory, or artificially eloquent?",
-         ["polish", "theatricality", "explanation", "eloquence"],
-         "The script contains unnecessarily polished, theatrical, "
-         "explanatory, or artificially eloquent passages."),
-        ("N7", "Does the emotional delivery evolve naturally instead of "
-              "remaining uniform?",
-         ["emotional evolution", "uniformity"],
-         "The emotional delivery is uniform instead of evolving naturally."),
-        ("N8", "Are the opening and ending organic rather than formulaic?",
-         ["opening", "closing", "formulaic framing"],
-         "The opening or ending is formulaic rather than organic."),
-        ("N9", "Would a real person with this particular personality plausibly "
-              "express themselves this way?",
-         ["plausibility", "personality fit"],
-         "A real person with this personality would not plausibly express "
-         "themselves this way."),
-    ]
-    for id_, question, elements, phrase in naturalness:
-        specs.append(_spec(id_, "naturalness", question, elements, phrase, "script"))
-    return specs
-
-
-DECISION_SPECS = _decision_specs()
 
 
 def _applies(spec: dict, payload: dict) -> bool:
@@ -1268,7 +1069,12 @@ def _applies(spec: dict, payload: dict) -> bool:
     if sid in ("D1a", "D1b"):
         return True
     if sid == "D1c":
-        return type_ in ("with_emotion", "both")
+        # A single static emotion has no progression to order; D1b covers a
+        # conflicting list. Only multi-emotion cases need the order check.
+        desc_multi = _is_multi_emotion(desc)
+        req_emo = req.get("emotion_instruction")
+        req_multi = isinstance(req_emo, list) and len(req_emo) > 1
+        return type_ in ("with_emotion", "both") and (desc_multi or req_multi)
     if sid in ("D2a", "D2b", "D2c"):
         return non_reading
     if sid in ("D3a", "D3b"):

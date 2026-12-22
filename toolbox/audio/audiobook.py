@@ -6,6 +6,8 @@ directly while the plugin layer (``__init__.py``) is only schemas + config.
 - :func:`split_text` — sentence-aligned chunking (never breaks mid-sentence)
 - :func:`merge_wavs` — concatenate chunk WAVs with a silence gap (stdlib wave)
 - :func:`synthesize_audiobook` — chunk loop over swap's ``/v1/audio/speech``
+- :func:`synthesize_voice_design` — same chunk loop with a VoiceDesign
+  ``instruct`` (the voice is designed per request; no reference WAV)
 - :func:`save_audio` / :func:`safe_join` / :func:`slugify` — output writing
 """
 from __future__ import annotations
@@ -20,6 +22,7 @@ import wave
 from pathlib import Path
 
 DEFAULT_MODEL = "qwen3_tts"
+DEFAULT_VOICE_DESIGN_MODEL = "qwen3_tts_vd"
 DEFAULT_BATCH_CHARS = 333
 DEFAULT_SILENCE_MS = 150
 MAX_INPUT_CHARS = 20_000
@@ -141,17 +144,29 @@ def merge_wavs(chunks: list[bytes], silence_ms: int) -> bytes:
     return out.getvalue()
 
 
+def _speech_payload(model: str, text: str, voice: str | None,
+                    instruct: str | None) -> dict:
+    payload: dict = {"model": model, "input": text}
+    if voice:
+        payload["voice"] = voice
+    if instruct:
+        payload["instruct"] = instruct
+    return payload
+
+
 def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
-           voice: str | None = None, timeout: int = _TIMEOUT) -> bytes:
+           voice: str | None = None, instruct: str | None = None,
+           timeout: int = _TIMEOUT) -> bytes:
     """One ``POST /v1/audio/speech`` call; returns WAV bytes.
 
     Long text is fine on pocket_tts: the server chunks it at sentence
     boundaries and concatenates into one result (audiocpp model_specs,
     pocket_tts.md:146). No client-side split needed.
+
+    ``instruct`` is the Qwen3 VoiceDesign style/voice instruction. It is
+    omitted for Base/clone requests, whose voice comes from ``voice``.
     """
-    payload: dict = {"model": model, "input": text}
-    if voice:
-        payload["voice"] = voice
+    payload = _speech_payload(model, text, voice, instruct)
     req = urllib.request.Request(
         f"{base_url}/v1/audio/speech",
         data=json.dumps(payload).encode("utf-8"),
@@ -198,6 +213,7 @@ def list_voices(base_url: str, model: str = DEFAULT_MODEL) -> list[str]:
 def synthesize_audiobook(base_url: str, text: str, *,
                           model: str = DEFAULT_MODEL,
                           voice: str | None = None,
+                          instruct: str | None = None,
                           batch_chars: int = DEFAULT_BATCH_CHARS,
                           silence_ms: int = DEFAULT_SILENCE_MS) -> bytes:
     """High-quality long-file read: split, synthesize each chunk in the same
@@ -207,8 +223,23 @@ def synthesize_audiobook(base_url: str, text: str, *,
         raise ValueError("No text to synthesize.")
     # ponytail: sequential chunks — the model is one process behind swap;
     # parallelize only if a measured long render is too slow.
-    wavs = [speech(base_url, c, model, voice) for c in chunks]
+    wavs = [speech(base_url, c, model, voice, instruct) for c in chunks]
     return merge_wavs(wavs, silence_ms)
+
+
+def synthesize_voice_design(base_url: str, text: str, instruct: str, *,
+                            model: str = DEFAULT_VOICE_DESIGN_MODEL,
+                            batch_chars: int = DEFAULT_BATCH_CHARS,
+                            silence_ms: int = DEFAULT_SILENCE_MS) -> bytes:
+    """VoiceDesign synthesis: ``instruct`` sets the voice, ``text`` is spoken.
+
+    Chunks like the audiobook path so a long script stays within the server's
+    comfortable request size; every chunk uses the same instruction.
+    """
+    return synthesize_audiobook(
+        base_url, text, model=model, instruct=instruct,
+        batch_chars=batch_chars, silence_ms=silence_ms,
+    )
 
 
 def slugify(title: str) -> str:

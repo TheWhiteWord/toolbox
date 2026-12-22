@@ -1,24 +1,26 @@
 # toolbox-audio
 
-Three tools over **llama-swap**'s audio endpoints. Two write a WAV to disk
-and return its path; the third installs a new cloned voice and writes its
-files. The agent delivers audio as `MEDIA:<path>`. No API key, no separate
-server — swap must be running.
+Five tools over **llama-swap**'s audio endpoints. Two write a WAV to disk
+and return its path; one installs a new cloned voice and writes its files;
+one composes a voice design; and one delivers that design as a character WAV
+plus a JSON character card. The agent delivers audio as `MEDIA:<path>`. No
+API key, no separate server — swap must be running.
 
 | Tool | Model | Shape of the job |
 |---|---|---|
 | `tts_audiobook` | `qwen3_tts` (GPU clone engine) | Long text, expressive read. Slow. |
 | `tts_read` | `pocket_tts` (CPU) | "Read this to me". Fast, never evicts the resident LLM. |
 | `clone_voice` | `qwen3_asr` + `qwen3_forced_aligner` + `qwen3_tts` | Register a WAV clip as a new clone voice (transcribe → align → install). |
+| `voice_design_deliver` | `qwen3_tts_vd` (VoiceDesign) | Takes a finished description/identity/script; writes `<name>.wav` and `<name>.json`. |
 
 ## Files
 
 | File | Contents |
 |---|---|
 | `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
-| `__init__.py` | `register(ctx)`: binds the config resolver, registers the three tools |
-| `tool.py` | the three schemas, their handlers, input resolution, voice validation, config |
-| `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving |
+| `__init__.py` | `register(ctx)`: binds the config resolver, registers the five tools |
+| `tool.py` | the tool schemas, handlers, input resolution, voice validation, config (including delivery) |
+| `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving, VoiceDesign `instruct` synthesis |
 | `voice_common.py` | shared primitives: WAV validation, slugify, language detection, multipart/model HTTP, atomic writes |
 | `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
 
@@ -53,7 +55,12 @@ install → register. It never renders speech; see
 [docs/voice-registration.md](docs/voice-registration.md) for the endpoint
 contracts, the swap entry, and the reload behavior.
 
-Errors are data: all three handlers catch `VoiceError`/`SpeechError` and
+`voice_design_deliver` (`tool.handle_voice_design_deliver` →
+`audiobook.synthesize_voice_design`) sends the final script with the
+description as `instruct` to `qwen3_tts_vd`, writes `<slug>.wav`, then
+`<slug>.json` (name, description, identity, script, meta; no request).
+
+Errors are data: all five handlers catch `VoiceError`/`SpeechError` and
 everything else, and return `{"error": "..."}`. Nothing raises out of a
 handler.
 
@@ -71,6 +78,7 @@ stored at `plugins.entries.toolbox-audio.settings.*`):
 | `voices_dir` | the qwen3_tts `voices/` folder | clone_voice output folder |
 | `swap_config` | `/mnt/AI/AI_Runtimes/llama-swap/config.yaml` | llama-swap config clone_voice edits (`capabilities.voices`) |
 | `timeout_s` | `300` | clone_voice wall-clock budget (ASR+align+install); keep under the 420 s tool ceiling |
+| `delivery_model` | `qwen3_tts_vd` | voice_design_deliver swap model (Qwen3 TTS VoiceDesign) |
 
 Limits that are code, not config: input capped at 20 000 characters
 (`MAX_INPUT_CHARS`), audiobook chunks at 333 characters, 150 ms of silence
@@ -103,6 +111,13 @@ flow with faked ASR+align (files, JSON, idempotency, different-clip
 refusal, overwrite, missing-config preflight, budget enforcement, handler
 wiring), the schema, and config defaults. No network, no swap.
 
+```bash
+python3 tests/test_voice_design_deliver.py
+```
+
+`test_voice_design_deliver` covers the WAV/card write, slug names, JSON-string
+inputs, argument validation, and the `instruct` payload. No network, no swap.
+
 ## Install and verify
 
 ```bash
@@ -115,8 +130,8 @@ The install clones from git HEAD, so **commit before installing**. `--force`
 keeps files the source no longer has, so remove deleted files from the
 installed copy by hand; the `diff` reports them as `Only in …`.
 
-`hermes plugins validate` audits the three declared tools against the
-registrations; the new `clone_voice` is included.
+`hermes plugins validate` audits the five declared tools against the
+registrations; `clone_voice` and `voice_design_deliver` are included.
 
 ## Deliberate choices
 
@@ -136,6 +151,11 @@ registrations; the new `clone_voice` is included.
   while the config asked for `eve`. A plugin setting still wins.
 - **The agent supplies only a filename hint.** `safe_join` refuses traversal,
   absolute paths and URLs, so `output_dir` is a real boundary.
+- **Delivery has one VoiceDesign model.** `voice_design_deliver` defaults to
+  `qwen3_tts_vd`; the runtime swap must map that name to the VoiceDesign GGUF.
+  It does not fall back to a clone, because the card's point is the designed
+  voice. If the model is missing, the handler returns the swap's unknown-model
+  error instead of silently using `qwen3_tts`.
 - **No post-processing.** No normalisation, fade, resampling or MP3 — bytes
   from swap are written as they arrive.
 - **`check_fn` returns `True` unconditionally** so the tools are always

@@ -1,7 +1,7 @@
 manifest_version: 2
 name: toolbox-audio
-version: 0.6.0
-description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech. tts_read: fast CPU read-to-file. clone_voice: install a new clone voice from a WAV reference clip. voice_design: compose a description/identity/script and optionally verify/refine it with kev. No API key; swap must be running."
+version: 0.7.0
+description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech. tts_read: fast CPU read-to-file. clone_voice: install a new clone voice from a WAV reference clip. voice_design: compose a description/identity/script and optionally verify/refine it with kev. voice_design_deliver: synthesize the final script with Qwen3 TTS VoiceDesign and write <name>.wav plus a <name>.json character card. No API key; swap must be running."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
 tags:
@@ -16,6 +16,7 @@ provides_tools:
   - tts_read
   - clone_voice
   - voice_design
+  - voice_design_deliver
 config_schema:
   base_url:
     type: str
@@ -81,3 +82,7 @@ config_schema:
     type: bool
     default: false
     description: "For reading, also generate a ten-trait identity (usually unnecessary; the passage is fixed narration)."
+  delivery_model:
+    type: str
+    default: "qwen3_tts_vd"
+    description: "voice_design_deliver swap model for Qwen3 TTS VoiceDesign synthesis."
