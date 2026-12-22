@@ -338,7 +338,7 @@ new categories should be checked against the same list.
 | 2 | Hardcoded absolute user path as a default | **fixed 0.3.0** (`~/Music`) | — | **fixed 0.4.0** | §4 |
 | 3 | No `manifest_version: 2` | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.0** | §2 |
 | 4 | `provides_tools` accuracy | ok | ok | ok | §2 |
-| 5 | Bundled `skills/` never registered via `ctx.register_skill` | n/a | n/a | **fixed 0.4.0** | §7 |
+| 5 | Bundled `skills/` never registered via `ctx.register_skill` | **fixed 0.8.0** | n/a | **fixed 0.4.0** | §7 |
 | 6 | Installed copy stale vs repo | **fixed 0.3.0** | **fixed 0.3.0** | **fixed 0.4.0** | §8 |
 | 7 | Internal poll budget not tied to the 420 s ceiling | n/a | n/a | **fixed 0.4.0** | §6 |
 | 8 | Missing presentation fields (`license`, `homepage`, `tags`) | `homepage` + `tags` | `homepage` + `tags` | `homepage` + `tags` | §2 |

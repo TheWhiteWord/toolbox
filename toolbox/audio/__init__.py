@@ -14,6 +14,8 @@ Five tools, all writing under a configured folder and returning a path:
 - ``voice_design_deliver`` — synthesize the final script with Qwen3 TTS
   VoiceDesign from the description, then write ``<name>.wav`` and a
   ``<name>.json`` character card (description, identity, script; no request).
+- The bundled ``voice-design`` skill is the agent-side description → identity
+  → script → verification path, registered explicitly in ``register(ctx)``.
 
 Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``/
 ``voice_design.py``; this package is the plugin skin: schemas + config + thin
@@ -23,6 +25,8 @@ server. Swap must be running.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 
 def _core_config(key: str, default=""):
@@ -101,3 +105,18 @@ def register(ctx) -> None:
         check_fn=check_fn,
         emoji="📦",
     )
+    _register_skills(ctx)
+
+
+def _register_skills(ctx) -> None:
+    """Register the bundled voice-design skill.
+
+    A ``plugin.yaml`` plugin's ``skills/`` directory is never scanned — only
+    portable ``plugin.json`` packages get automatic discovery — so each skill
+    has to be registered explicitly, resolvable as ``toolbox-audio:voice-design``.
+    """
+    try:
+        for md in sorted((Path(__file__).parent / "skills").glob("*/SKILL.md")):
+            ctx.register_skill(md.parent.name, md)
+    except Exception:  # noqa: BLE001 - a broken skill must not fail the plugin
+        pass
