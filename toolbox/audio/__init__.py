@@ -1,6 +1,6 @@
 """toolbox-audio: agent tools on llama-swap's audio models.
 
-Five tools, all writing under a configured folder and returning a path:
+Four tools, all writing under a configured folder and returning a path:
 - ``tts_audiobook`` — long-form expressive read via the qwen3_tts clone
   engine, chunked client-side and merged with a silence gap.
 - ``tts_read`` — fast CPU read-aloud via pocket_tts; the server chunks long
@@ -8,20 +8,17 @@ Five tools, all writing under a configured folder and returning a path:
 - ``clone_voice`` — install a new qwen3_tts voice from a WAV reference clip
   (transcribe with qwen3_asr, align with the forced aligner, write the
   reference + prompt_text entry, update swap's capabilities.voices).
-- ``voice_design`` — compose a description, a ten-trait linguistic identity,
-  and a single-speaker script; verify/refine them with kev (optional) and
-  return the workflow JSON + report for cloning later.
 - ``voice_design_deliver`` — synthesize the final script with Qwen3 TTS
   VoiceDesign from the description, then write ``<name>.wav`` and a
   ``<name>.json`` character card (description, identity, script; no request).
-- The bundled ``voice-design`` skill is the agent-side description → identity
-  → script → verification path, with complete JSON Schema contracts under
-  ``schema/``, registered explicitly in ``register(ctx)``.
+- The bundled ``voice-design`` skill is the agent-side design and delivery
+  guide, with complete JSON Schema contracts under ``schema/``, registered
+  explicitly in ``register(ctx)``.
 
-Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``/
-``voice_design.py``; this package is the plugin skin: schemas + config + thin
-handlers. All speech goes through llama-swap's OpenAI-style ``/v1/audio/speech``
-and transcription/alignment endpoints — no Toolbox API, no API key, no separate
+Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``;
+this package is the plugin skin: schemas + config + thin handlers. All speech
+goes through llama-swap's OpenAI-style ``/v1/audio/speech`` and
+transcription/alignment endpoints — no Toolbox API, no API key, no separate
 server. Swap must be running.
 """
 
@@ -58,9 +55,9 @@ def _core_config(key: str, default=""):
 def register(ctx) -> None:
     from . import tool
     from .tool import (
-        SCHEMA, SCHEMA_READ, SCHEMA_VOICE, SCHEMA_VOICE_DESIGN,
-        SCHEMA_VOICE_DESIGN_DELIVER, check_fn, handle, handle_clone_voice,
-        handle_read, handle_voice_design, handle_voice_design_deliver,
+        SCHEMA, SCHEMA_READ, SCHEMA_VOICE, SCHEMA_VOICE_DESIGN_DELIVER,
+        check_fn, handle, handle_clone_voice, handle_read,
+        handle_voice_design_deliver,
     )
 
     tool.bind_config(lambda key, default: ctx.get_config(key, default))
@@ -89,14 +86,6 @@ def register(ctx) -> None:
         handler=handle_clone_voice,
         check_fn=check_fn,
         emoji="🎙️",
-    )
-    ctx.register_tool(
-        name="voice_design",
-        toolset="voice_design",
-        schema=SCHEMA_VOICE_DESIGN,
-        handler=handle_voice_design,
-        check_fn=check_fn,
-        emoji="🎭",
     )
     ctx.register_tool(
         name="voice_design_deliver",

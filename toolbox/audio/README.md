@@ -1,19 +1,17 @@
 # toolbox-audio
 
-Five tools plus a bundled agent skill over **llama-swap**'s audio
-endpoints. Two write a WAV to disk and return its path; one installs a new
-cloned voice and writes its files; one composes a voice design; and one
-delivers that design as a character WAV plus a JSON character card. The
-skill guides the agent through the same description → identity → script →
-verification flow. The agent delivers audio as `MEDIA:<path>`. No API key,
-no separate server — swap must be running.
+Four tools plus a bundled agent skill over **llama-swap**'s audio
+endpoints. Three write audio or install a voice; one delivers a finished
+character card as a WAV plus a JSON card. The skill guides the agent through
+description → identity → script → verification and then delivery. The agent
+delivers audio as `MEDIA:<path>`. No API key, no separate server — swap must
+be running.
 
 | Tool | Model | Shape of the job |
 |---|---|---|
 | `tts_audiobook` | `qwen3_tts` (GPU clone engine) | Long text, expressive read. Slow. |
 | `tts_read` | `pocket_tts` (CPU) | "Read this to me". Fast, never evicts the resident LLM. |
 | `clone_voice` | `qwen3_asr` + `qwen3_forced_aligner` + `qwen3_tts` | Register a WAV clip as a new clone voice (transcribe → align → install). |
-| `voice_design` | `qwen-35B-A3B` (+ optional `kev_4b`) | Compose description/ten-trait identity/script; optionally verify/refine; returns workflow JSON, no audio. |
 | `voice_design_deliver` | `qwen3_tts_vd` (VoiceDesign) | Takes a finished description/identity/script; writes `<name>.wav` and `<name>.json`. |
 
 ## Files
@@ -21,17 +19,14 @@ no separate server — swap must be running.
 | File | Contents |
 |---|---|
 | `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
-| `__init__.py` | `register(ctx)`: binds the config resolver, registers the five tools and the bundled skill |
+| `__init__.py` | `register(ctx)`: binds the config resolver, registers the four tools and the bundled skill |
 | `tool.py` | the tool schemas, handlers, input resolution, voice validation, config (including delivery) |
 | `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving, VoiceDesign `instruct` synthesis |
 | `voice_common.py` | shared primitives: WAV validation, slugify, language detection, multipart/model HTTP, atomic writes |
 | `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
-| `voice_design.py` | Hermes-free workflow: request normalization, LLM schemas, description/identity/script composition, auto/decision checks, kev client, fix loop |
-| `prompts/voice_design_llm_prompts.md`, `prompts/voice_design_ver_prompts` | readable LLM prompt templates and verification question specs |
 | `skills/voice-design/SKILL.md` | the agent-side orchestrator: four steps/gates, inputs, delivery, iteration, limits |
 | `skills/voice-design/references/*.md` | description, linguistic-identity, script, and verification rules |
 | `skills/voice-design/schema/*.json` | complete JSON Schema contracts: workflow, four description types, identity, script, verification report, and character card |
-| `docs/voice-design.md` | overview of voice-design features, flow, contracts, verification, delivery, configuration, and code map |
 | `docs/voice-registration.md` | clone_voice pipeline and voice-registration standards |
 
 `audiobook.py`, `voice_common.py` and `clone_voice.py` import no Hermes code
@@ -56,7 +51,7 @@ agent → registry.dispatch
       → json.dumps({output_path, voice, chars, bytes})
 ```
 
-The two handlers differ only in which synthesis path they take; everything
+The audio handlers differ only in which synthesis path they take; everything
 else — input, config, voice, saving, error shaping — is shared behaviour.
 
 `clone_voice` (`tool.handle_clone_voice` → `clone_voice.register_voice`, with
@@ -71,14 +66,13 @@ description as `instruct` to `qwen3_tts_vd`, writes `<slug>.wav`, then
 `<slug>.json` (name, description, identity, script, meta; no request).
 
 The bundled `toolbox-audio:voice-design` skill is the agent-side path for
-the same fragments: description → linguistic identity → script →
-verification, with gates. It is registered explicitly in `register(ctx)`
-(a plugin's `skills/` directory is not auto-scanned); it is read-only and
-disappears when the plugin is disabled. It does not synthesize; the tool
-does. Both forms produce compatible fragments, so the tool and the skill
-can be mixed.
+description → linguistic identity → script → verification, with gates, and
+it points the agent at `voice_design_deliver` for the final audio. It is
+registered explicitly in `register(ctx)` (a plugin's `skills/` directory is
+not auto-scanned); it is read-only and disappears when the plugin is disabled.
+It does not synthesize; the delivery tool does.
 
-Errors are data: all five handlers catch `VoiceError`/`SpeechError` and
+Errors are data: all four handlers catch `VoiceError`/`SpeechError` and
 everything else, and return `{"error": "..."}`. Nothing raises out of a
 handler.
 
@@ -137,14 +131,6 @@ python3 tests/test_voice_design_deliver.py
 inputs, argument validation, and the `instruct` payload. No network, no swap.
 
 ```bash
-python3 tests/test_voice_design.py
-```
-
-`test_voice_design` covers request normalization/random gates, LLM schemas,
-description/identity/script composition, auto checks, decision questions,
-and report/loop behavior with injectable fakes. No network, no swap.
-
-```bash
 python3 tests/test_voice_design_skill.py
 ```
 
@@ -166,7 +152,7 @@ The install clones from git HEAD, so **commit before installing**. `--force`
 keeps files the source no longer has, so remove deleted files from the
 installed copy by hand; the `diff` reports them as `Only in …`.
 
-`hermes plugins validate` audits the five declared tools against the
+`hermes plugins validate` audits the four declared tools against the
 registrations; `clone_voice` and `voice_design_deliver` are included. It
 does not audit skills; the `voice-design` registration is covered by
 `tests/test_voice_design_skill.py` and should be checked after a live
@@ -198,10 +184,10 @@ reinstall/load.
 - **Voice and instruction are exclusive.** `tts_audiobook` sends `voice` only;
   `voice_design_deliver` sends `instruct` only. The helpers raise if both are
   supplied, so the instruction can't silently override a selected voice.
-- **Two compatible voice-design paths.** The `voice_design` tool is the
-  LLM-driven path; the bundled `voice-design` skill is the agent-side path.
-  Both produce the same description/identity/script fragments; the skill
-  does not synthesize, and only `voice_design_deliver` writes files.
+- **Delivery and skill are separate.** The bundled `voice-design` skill
+  describes the manual description/identity/script/verification flow and
+  points at `voice_design_deliver` for audio; only the delivery tool writes
+  files. There is no LLM compose/verify tool in this build.
 - **Bundled skills are registered explicitly.** A `plugin.yaml` `skills/`
   directory is not auto-scanned; `register(ctx)` registers `voice-design`
   via `ctx.register_skill`, guarded so a missing skill cannot fail the
