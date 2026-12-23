@@ -417,10 +417,21 @@ def _strip_fences(content: str) -> str:
 
 def _llm_fn(base_url: str, timeout_s: int):
     def run(system, user, schema, max_tokens, temperature, model):
-        content = voice_design.chat_completion(
-            base_url, model, system, user, schema, max_tokens, temperature,
-            timeout_s,
-        )
+        try:
+            content = voice_design.chat_completion(
+                base_url, model, system, user, schema, max_tokens, temperature,
+                timeout_s,
+            )
+        except voice_design.LlmError as exc:
+            # The 35B is a reasoning model. On a step where thinking eats
+            # the whole token budget, retry once with reasoning off; the
+            # output is structured JSON and does not need the extra thinking.
+            if getattr(exc, "code", None) != "output_truncated":
+                raise
+            content = voice_design.chat_completion(
+                base_url, model, system, user, schema, max_tokens, temperature,
+                timeout_s, reasoning_effort="none",
+            )
         try:
             return json.loads(_strip_fences(content))
         except Exception as exc:  # noqa: BLE001

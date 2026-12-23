@@ -741,6 +741,24 @@ def handler_env(monkeypatch):
     return cfg
 
 
+def test_llm_fn_retries_truncated_with_reasoning_off(monkeypatch):
+    calls = []
+
+    def fake_chat(base_url, model, system, user, schema, max_tokens,
+                  temperature, timeout_s, reasoning_effort=None):
+        calls.append(reasoning_effort)
+        if reasoning_effort is None:
+            raise vd.LlmError("output_truncated", code="output_truncated")
+        return json.dumps({"script": "ok"})
+
+    monkeypatch.setattr(vd, "chat_completion", fake_chat)
+    result = tool._llm_fn("http://127.0.0.1:8080", 5)(
+        "system", "user", {}, 100, 0.3, "model"
+    )
+    assert result == {"script": "ok"}
+    assert calls == [None, "none"]
+
+
 def test_handler_defaults_to_skip(handler_env):
     result = json.loads(tool.handle_voice_design(REQUEST))
     assert result["status"] == "ok"
