@@ -1,4 +1,4 @@
-# Verification — independent text/card checks
+# Verification — independent text/design checks
 
 Verification checks whether the description, identity, and script match the
 request and each other. It does not judge the rendered voice, acoustic
@@ -8,7 +8,7 @@ do not claim a pass.
 
 ## Inputs and scope
 
-Current card (request, description, identity, script; not the generation prompt),
+Current design bundle (request, description, identity, script; not the generation prompt),
 scope (`description`, `script`, or `all`), and settings. For `reading`, the
 script is the bundled 216-word passage; apply the reading path below. The
 agent is the decider: answer each overall question yes/no and, when no,
@@ -253,7 +253,7 @@ Every failed check/element maps to a set phrase; the agent receives the
 phrases verbatim so the loop is targeted and stable. Phrases are concrete,
 actionable feedback, not "check failed".
 
-The loop: fix only the flagged issues; preserve the card, locked
+The loop: fix only the flagged issues; preserve the design bundle, locked
 request, description/identity, and unrelated content; re-run auto checks;
 re-run decision checks; report the new status. Change one dimension per
 generation when iterating after a user test (one trait, one emotion beat,

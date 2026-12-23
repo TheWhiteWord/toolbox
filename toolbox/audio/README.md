@@ -1,18 +1,18 @@
 # toolbox-audio
 
 Four tools plus a bundled agent skill over **llama-swap**'s audio
-endpoints. Three write audio or install a voice; one delivers a finished
-character card as a WAV plus a JSON card. The skill guides the agent through
-description → identity → script → verification and then delivery. The agent
-delivers audio as `MEDIA:<path>`. No API key, no separate server — swap must
-be running.
+endpoints. Three write audio or install a voice; one synthesizes a finished
+voice-design script to a WAV and returns its path. The skill guides the
+agent through description → identity → script → verification and then
+delivery. The agent delivers audio as `MEDIA:<path>`. No API key, no separate
+server — swap must be running.
 
 | Tool | Model | Shape of the job |
 |---|---|---|
 | `tts_audiobook` | `qwen3_tts` (GPU clone engine) | Long text, expressive read. Slow. |
 | `tts_read` | `pocket_tts` (CPU) | "Read this to me". Fast, never evicts the resident LLM. |
 | `clone_voice` | `qwen3_asr` + `qwen3_forced_aligner` + `qwen3_tts` | Register a WAV clip as a new clone voice (transcribe → align → install). |
-| `voice_design_deliver` | `qwen3_tts_vd` (VoiceDesign) | Takes a finished description/identity/script; writes `<name>.wav` and `<name>.json`. |
+| `voice_design` | `qwen3_tts_vd` (VoiceDesign) | Takes a finished description/script; writes `<name>.wav`; returns the audio path. |
 
 ## Files
 
@@ -20,18 +20,20 @@ be running.
 |---|---|
 | `plugin.yaml` | manifest v2, `config_schema`, `provides_tools` |
 | `__init__.py` | `register(ctx)`: binds the config resolver, registers the four tools and the bundled skill |
-| `tool.py` | the tool schemas, handlers, input resolution, voice validation, config (including delivery) |
-| `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving, VoiceDesign `instruct` synthesis |
+| `tool.py` | the shared tool schemas, handlers, input resolution, voice validation, and config for `tts_audiobook`/`tts_read`/`clone_voice` |
+| `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving |
 | `voice_common.py` | shared primitives: WAV validation, slugify, language detection, multipart/model HTTP, atomic writes |
 | `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
+| `voice_design.py` | the VoiceDesign schema/config/handler and synthesis (chunk/merge via `audiobook`) |
 | `skills/voice-design/SKILL.md` | the agent-side orchestrator: four steps/gates, inputs, delivery, iteration, limits |
 | `skills/voice-design/references/*.md` | description, linguistic-identity, script, and verification rules |
-| `skills/voice-design/schema/*.json` | complete JSON Schema contracts: workflow, four description types, identity, script, verification report, and character card |
+| `skills/voice-design/schema/*.json` | complete JSON Schema contracts: workflow, four description types, identity, script, and verification report |
 | `docs/voice-registration.md` | clone_voice pipeline and voice-registration standards |
 
-`audiobook.py`, `voice_common.py` and `clone_voice.py` import no Hermes code
-and no third-party package — plain `urllib`, `wave`, `json`, `file I/O`.
-They are importable and testable without Hermes.
+`audiobook.py`, `voice_common.py`, `clone_voice.py` and
+`voice_design.py` import no Hermes code and no third-party package — plain
+`urllib`, `wave`, `json`, `file I/O`. They are importable and testable
+without Hermes.
 
 ## Data flow
 
@@ -60,14 +62,15 @@ install → register. It never renders speech; see
 [docs/voice-registration.md](docs/voice-registration.md) for the endpoint
 contracts, the swap entry, and the reload behavior.
 
-`voice_design_deliver` (`tool.handle_voice_design_deliver` →
-`audiobook.synthesize_voice_design`) sends the final script with the
-description as `instruct` to `qwen3_tts_vd`, writes `<slug>.wav`, then
-`<slug>.json` (name, description, identity, script, meta; no request).
+`voice_design` (`voice_design.handle_voice_design` →
+`voice_design.synthesize_voice_design` → `audiobook.synthesize_audiobook`)
+sends the final script with the description as `instruct` to
+`qwen3_tts_vd`, writes `<slug>.wav`, and returns the audio path. It writes
+no JSON card.
 
 The bundled `toolbox-audio:voice-design` skill is the agent-side path for
 description → linguistic identity → script → verification, with gates, and
-it points the agent at `voice_design_deliver` for the final audio. It is
+it points the agent at `voice_design` for the final audio. It is
 registered explicitly in `register(ctx)` (a plugin's `skills/` directory is
 not auto-scanned); it is read-only and disappears when the plugin is disabled.
 It does not synthesize; the delivery tool does.
@@ -90,7 +93,7 @@ stored at `plugins.entries.toolbox-audio.settings.*`):
 | `voices_dir` | the qwen3_tts `voices/` folder | clone_voice output folder |
 | `swap_config` | `/mnt/AI/AI_Runtimes/llama-swap/config.yaml` | llama-swap config clone_voice edits (`capabilities.voices`) |
 | `timeout_s` | `300` | clone_voice wall-clock budget (ASR+align+install); keep under the 420 s tool ceiling |
-| `delivery_model` | `qwen3_tts_vd` | voice_design_deliver swap model (Qwen3 TTS VoiceDesign) |
+| `delivery_model` | `qwen3_tts_vd` | `voice_design` swap model (Qwen3 TTS VoiceDesign) |
 
 Limits that are code, not config: input capped at 20 000 characters
 (`MAX_INPUT_CHARS`), audiobook chunks at 333 characters, 150 ms of silence
@@ -124,11 +127,13 @@ refusal, overwrite, missing-config preflight, budget enforcement, handler
 wiring), the schema, and config defaults. No network, no swap.
 
 ```bash
-python3 tests/test_voice_design_deliver.py
+python3 tests/test_voice_design.py
 ```
 
-`test_voice_design_deliver` covers the WAV/card write, slug names, JSON-string
-inputs, argument validation, and the `instruct` payload. No network, no swap.
+`test_voice_design` covers `voice_design.py`'s WAV write, slug names,
+JSON-string inputs, argument validation, the `instruct` payload, and the
+audio-path-only return; it also asserts the handler/schema moved out of
+`tool.py`. No network, no swap.
 
 ```bash
 python3 tests/test_voice_design_skill.py
@@ -153,7 +158,7 @@ keeps files the source no longer has, so remove deleted files from the
 installed copy by hand; the `diff` reports them as `Only in …`.
 
 `hermes plugins validate` audits the four declared tools against the
-registrations; `clone_voice` and `voice_design_deliver` are included. It
+registrations; `clone_voice` and `voice_design` are included. It
 does not audit skills; the `voice-design` registration is covered by
 `tests/test_voice_design_skill.py` and should be checked after a live
 reinstall/load.
@@ -176,18 +181,18 @@ reinstall/load.
   while the config asked for `eve`. A plugin setting still wins.
 - **The agent supplies only a filename hint.** `safe_join` refuses traversal,
   absolute paths and URLs, so `output_dir` is a real boundary.
-- **Delivery has one VoiceDesign model.** `voice_design_deliver` defaults to
+- **Delivery has one VoiceDesign model.** `voice_design` defaults to
   `qwen3_tts_vd`; the runtime swap must map that name to the VoiceDesign GGUF.
-  It does not fall back to a clone, because the card's point is the designed
+  It does not fall back to a clone, because the point is the designed
   voice. If the model is missing, the handler returns the swap's unknown-model
   error instead of silently using `qwen3_tts`.
 - **Voice and instruction are exclusive.** `tts_audiobook` sends `voice` only;
-  `voice_design_deliver` sends `instruct` only. The helpers raise if both are
+  `voice_design` sends `instruct` only. The helpers raise if both are
   supplied, so the instruction can't silently override a selected voice.
 - **Delivery and skill are separate.** The bundled `voice-design` skill
   describes the manual description/identity/script/verification flow and
-  points at `voice_design_deliver` for audio; only the delivery tool writes
-  files. There is no LLM compose/verify tool in this build.
+  points at `voice_design` for audio; only the delivery tool writes files.
+  There is no LLM compose/verify tool in this build.
 - **Bundled skills are registered explicitly.** A `plugin.yaml` `skills/`
   directory is not auto-scanned; `register(ctx)` registers `voice-design`
   via `ctx.register_skill`, guarded so a missing skill cannot fail the
@@ -203,6 +208,10 @@ reinstall/load.
   qwen3_asr → aligner → qwen3_tts pipeline. New voice tools should reuse
   the common layer and add their own pipeline module/test, not grow a
   shared god-module.
+- **VoiceDesign has its own module.** `voice_design.py` owns the schema,
+  config, handler, and synthesis; `tool.py` stays the shared audiobook/read/
+  clone skin. This keeps the delivery path independent of the other tools
+  and matches the clone/audiobook module split.
 - **`clone_voice` provisions, it does not synthesize**, and it reaches the
   aligner only through `/upstream/<model>/...` while editing the swap
   config's `capabilities.voices` (backup + atomic replace). That config

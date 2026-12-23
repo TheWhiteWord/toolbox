@@ -6,8 +6,6 @@ directly while the plugin layer (``__init__.py``) is only schemas + config.
 - :func:`split_text` — sentence-aligned chunking (never breaks mid-sentence)
 - :func:`merge_wavs` — concatenate chunk WAVs with a silence gap (stdlib wave)
 - :func:`synthesize_audiobook` — chunk loop over swap's ``/v1/audio/speech``
-- :func:`synthesize_voice_design` — same chunk loop with a VoiceDesign
-  ``instruct`` (the voice is designed per request; no reference WAV)
 - :func:`save_audio` / :func:`safe_join` / :func:`slugify` — output writing
 """
 from __future__ import annotations
@@ -22,7 +20,6 @@ import wave
 from pathlib import Path
 
 DEFAULT_MODEL = "qwen3_tts"
-DEFAULT_VOICE_DESIGN_MODEL = "qwen3_tts_vd"
 DEFAULT_BATCH_CHARS = 333
 DEFAULT_SILENCE_MS = 150
 MAX_INPUT_CHARS = 20_000
@@ -236,7 +233,7 @@ def synthesize_audiobook(base_url: str, text: str, *,
     voice, merge with a silence gap. Returns the merged WAV bytes.
 
     ``voice`` and ``instruct`` are mutually exclusive: ``tts_audiobook``
-    passes a voice, ``voice_design_deliver`` passes an instruct without a
+    passes a voice, ``voice_design`` passes an instruct without a
     voice. Supplying both raises instead of letting the instruction override
     the selected voice.
     """
@@ -248,21 +245,6 @@ def synthesize_audiobook(base_url: str, text: str, *,
     # parallelize only if a measured long render is too slow.
     wavs = [speech(base_url, c, model, voice, instruct) for c in chunks]
     return merge_wavs(wavs, silence_ms)
-
-
-def synthesize_voice_design(base_url: str, text: str, instruct: str, *,
-                            model: str = DEFAULT_VOICE_DESIGN_MODEL,
-                            batch_chars: int = DEFAULT_BATCH_CHARS,
-                            silence_ms: int = DEFAULT_SILENCE_MS) -> bytes:
-    """VoiceDesign synthesis: ``instruct`` sets the voice, ``text`` is spoken.
-
-    Chunks like the audiobook path so a long script stays within the server's
-    comfortable request size; every chunk uses the same instruction.
-    """
-    return synthesize_audiobook(
-        base_url, text, model=model, instruct=instruct,
-        batch_chars=batch_chars, silence_ms=silence_ms,
-    )
 
 
 def slugify(title: str) -> str:

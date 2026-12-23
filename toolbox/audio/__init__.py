@@ -8,15 +8,16 @@ Four tools, all writing under a configured folder and returning a path:
 - ``clone_voice`` — install a new qwen3_tts voice from a WAV reference clip
   (transcribe with qwen3_asr, align with the forced aligner, write the
   reference + prompt_text entry, update swap's capabilities.voices).
-- ``voice_design_deliver`` — synthesize the final script with Qwen3 TTS
-  VoiceDesign from the description, then write ``<name>.wav`` and a
-  ``<name>.json`` character card (description, identity, script; no request).
+- ``voice_design`` — synthesize the final script with Qwen3 TTS
+  VoiceDesign from the description, then write ``<name>.wav`` and return
+  the audio path only.
 - The bundled ``voice-design`` skill is the agent-side design and delivery
   guide, with complete JSON Schema contracts under ``schema/``, registered
   explicitly in ``register(ctx)``.
 
-Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/``clone_voice.py``;
-this package is the plugin skin: schemas + config + thin handlers. All speech
+Logic is Hermes-free in ``audiobook.py``/``voice_common.py``/
+``clone_voice.py``/``voice_design.py``; this package is the plugin skin:
+schemas + config + thin handlers.
 goes through llama-swap's OpenAI-style ``/v1/audio/speech`` and
 transcription/alignment endpoints — no Toolbox API, no API key, no separate
 server. Swap must be running.
@@ -53,15 +54,16 @@ def _core_config(key: str, default=""):
 
 
 def register(ctx) -> None:
-    from . import tool
+    from . import tool, voice_design
     from .tool import (
-        SCHEMA, SCHEMA_READ, SCHEMA_VOICE, SCHEMA_VOICE_DESIGN_DELIVER,
+        SCHEMA, SCHEMA_READ, SCHEMA_VOICE,
         check_fn, handle, handle_clone_voice, handle_read,
-        handle_voice_design_deliver,
     )
+    from .voice_design import SCHEMA_VOICE_DESIGN, handle_voice_design
 
     tool.bind_config(lambda key, default: ctx.get_config(key, default))
     tool.bind_core_config(_core_config)
+    voice_design.bind_config(lambda key, default: ctx.get_config(key, default))
 
     ctx.register_tool(
         name="tts_audiobook",
@@ -88,12 +90,12 @@ def register(ctx) -> None:
         emoji="🎙️",
     )
     ctx.register_tool(
-        name="voice_design_deliver",
-        toolset="voice_design_deliver",
-        schema=SCHEMA_VOICE_DESIGN_DELIVER,
-        handler=handle_voice_design_deliver,
+        name="voice_design",
+        toolset="voice_design",
+        schema=SCHEMA_VOICE_DESIGN,
+        handler=handle_voice_design,
         check_fn=check_fn,
-        emoji="📦",
+        emoji="🎭",
     )
     _register_skills(ctx)
 

@@ -140,7 +140,7 @@ an explicitly requested identity is still the ten traits, and
 ## Revision contract
 
 A revision targets specific traits (`humour`, `sentence_habits`, ...) or
-the whole identity, with the character card (request, description,
+the whole identity, with the design bundle (request, description,
 identity) and the flagged issues.
 
 - **Trait-level:** change only the flagged trait(s), preserve the other

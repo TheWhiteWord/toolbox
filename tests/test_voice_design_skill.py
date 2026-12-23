@@ -22,7 +22,6 @@ EXPECTED_SCHEMAS = {
     "identity.schema.json",
     "script.schema.json",
     "verification.schema.json",
-    "character-card.schema.json",
     "workflow.schema.json",
 }
 
@@ -66,7 +65,7 @@ def test_register_registers_voice_design_skill():
 
     assert "voice-design" in ctx.skills
     assert ctx.skills["voice-design"].resolve() == SKILL.resolve()
-    assert "voice_design_deliver" in ctx.tools
+    assert "voice_design" in ctx.tools
 
 
 def test_skill_orchestrates_four_steps_and_gates():
@@ -78,7 +77,7 @@ def test_skill_orchestrates_four_steps_and_gates():
         "verification",
         "report, get acceptance",
         "independent",
-        "voice_design_deliver",
+        "voice_design",
         "qwen3_tts_vd",
         "~/music",
         "never pass both",
@@ -175,7 +174,6 @@ def test_skill_references_point_at_schema_folder():
     skill = _read(SKILL)
     for needle in (
         "schema/workflow.schema.json",
-        "schema/character-card.schema.json",
         "schema/identity.schema.json",
         "schema/script.schema.json",
         "schema/verification.schema.json",
@@ -245,12 +243,6 @@ def test_schema_required_keys_match_artifacts():
         "status", "step", "scope", "mode", "checks", "failed",
         "feedback", "summary",
     }
-    assert set(schemas["character-card.schema.json"]["required"]) == {
-        "name", "description", "identity", "script", "meta",
-    }
-    assert set(schemas["character-card.schema.json"]["properties"]["meta"]["required"]) == {
-        "format", "version", "created_at", "audio", "model", "chars", "bytes",
-    }
     assert set(schemas["workflow.schema.json"]["required"]) == {
         "request", "description", "identity", "script",
     }
@@ -258,15 +250,12 @@ def test_schema_required_keys_match_artifacts():
 
 def test_schema_files_are_cross_referenced_and_type_gated():
     schemas = _load_schemas()
-    card = schemas["character-card.schema.json"]
-    refs = [item["$ref"] for item in card["properties"]["description"]["oneOf"]]
-    assert refs == [
+    refs = [
         "description.quality.schema.json",
         "description.with_context.schema.json",
         "description.with_emotion.schema.json",
         "description.both.schema.json",
     ]
-    assert card["properties"]["identity"]["$ref"] == "identity.schema.json"
 
     workflow = schemas["workflow.schema.json"]
     workflow_text = json.dumps(workflow)

@@ -179,7 +179,7 @@ ends."
 
 ## Revision contract
 
-A revision targets `description` (or `both`), carries the character card
+A revision targets `description` (or `both`), carries the design bundle
 (request/description/identity, plus the current target when relevant), and
 the failed-check issues.
 

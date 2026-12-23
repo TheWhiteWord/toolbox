@@ -17,5 +17,4 @@ blends and mixes are allowed when coherent.
 | `identity.schema.json` | Ten-trait linguistic identity (+ optional summary) |
 | `script.schema.json` | Script envelope (`{"script": "..."}`) |
 | `verification.schema.json` | Verification report |
-| `character-card.schema.json` | Delivered `<name>.json` character card |
 | `workflow.schema.json` | Full workflow object (request + description + identity + script + prompt/meta) |

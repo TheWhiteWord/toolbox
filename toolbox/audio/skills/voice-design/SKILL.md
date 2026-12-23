@@ -1,14 +1,12 @@
 ---
 name: voice-design
-description: Compose a Qwen3 TTS voice design by hand — a one-sentence description, a ten-trait linguistic identity, a single-speaker script, and verification — or plan delivery of the finished card with voice_design_deliver.
+description: Compose a Qwen3 TTS voice design by hand — a one-sentence description, a ten-trait linguistic identity, a single-speaker script, and verification — then synthesize the finished script with voice_design.
 metadata:
   hermes:
     tags:
       - voice design
-      - character card
       - TTS
       - script
-      - verification
       - audiobook
     category: audio
 ---
@@ -17,10 +15,9 @@ metadata:
 
 Use this when the user wants a character or narrator voice designed from
 scratch, when they want the description/identity/script split and its gates,
-or when they want to verify/refine an existing card. It is the agent-side
-path: you fill and check the pieces. The `voice_design` tool is the
-LLM-driven shortcut for the same fragments; `voice_design_deliver`
-synthesizes and writes the finished card.
+or when they want to verify/refine an existing design. It is the agent-side
+path: you fill and check the pieces. `voice_design` synthesizes the final
+script and writes the WAV; it does not compose or verify.
 
 Do not use this for:
 
@@ -29,7 +26,7 @@ Do not use this for:
   no instruction is sent.
 - installing a new clone — use `clone_voice`.
 - guaranteeing acoustic quality or listener preference — verification
-  checks text/card coherence, not the rendered voice.
+  checks text/design coherence, not the rendered voice.
 
 ## Flow
 
@@ -72,7 +69,7 @@ chosen.
 
 ## Output shape
 
-Build one workflow object compatible with the tool. The complete contract is
+Build one workflow object for the design itself. The complete contract is
 `schema/workflow.schema.json`: request, description, identity, script, and
 optional prompt/meta. Use the type-specific description file that matches
 `request.type`: `schema/description.quality.schema.json`,
@@ -81,8 +78,8 @@ optional prompt/meta. Use the type-specific description file that matches
 `schema/description.both.schema.json`. The identity contract is
 `schema/identity.schema.json`; the script envelope is
 `schema/script.schema.json`; verification reports use
-`schema/verification.schema.json`; delivered cards use
-`schema/character-card.schema.json`.
+`schema/verification.schema.json`. The delivery tool takes the final
+description and script, not the full workflow, and writes only the WAV.
 
 Do not add keys the type/schema does not allow. Keep description/identity/script
 immutable during later revisions except the target. Record a reading-only
@@ -99,17 +96,16 @@ it.
 
 ## Delivery and existing voices
 
-After the card is accepted, `voice_design_deliver` takes `name`,
-`description`, `identity`, and `script`, and writes `<slug>.wav` plus
-`<slug>.json` under the plugin `output_dir` (default `~/Music`; override
-per call). The JSON contains name/description/identity/script/meta, no
-request. It uses `qwen3_tts_vd` with the description as `instruct` and no
+After the design is accepted, `voice_design` takes `name`, `description`,
+and `script`, and writes `<slug>.wav` under the plugin `output_dir` (default
+`~/Music`; override per call). It returns the audio path only; it writes no
+JSON card. It uses `qwen3_tts_vd` with the description as `instruct` and no
 `voice`. Delivery requires a `qwen3_tts_vd` swap entry; if it is missing,
 the tool errors, it does not fall back to a clone.
 
 If the user wants an existing voice instead, do not use the delivery tool:
 use `tts_audiobook` (or `tts_read`) with the script and a voice id. It
-sends `voice` only, never `instruct`; the card describes the designed
+sends `voice` only, never `instruct`; the design describes the designed
 voice, not that voice. Keep the voice/instruct split: never pass both to
 the helpers.
 
@@ -127,7 +123,7 @@ silently changing it.
 English only. One description sentence, 25–50 words. Max 3 emotions; a
 list is an ordered progression. One script speaker; no labels, stage
 directions, markdown, or JSON. No script/first-person in description or
-identity; no acoustic terms in identity. Verification is text/card
+in identity; no acoustic terms in identity. Verification is text/workflow
 coherence, not acoustic quality or listener preference. Content
 responsibility stays with the caller.
 

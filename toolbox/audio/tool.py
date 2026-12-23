@@ -1,4 +1,4 @@
-"""``tts_audiobook`` + ``tts_read`` + ``voice_design_deliver`` agent tools:
+"""``tts_audiobook`` + ``tts_read`` + ``clone_voice`` agent tools:
 schemas + handlers.
 
 Settings come from the plugin's ``config_schema`` through ``ctx.get_config``;
@@ -13,7 +13,6 @@ applications — the env-var fallback and the defaults below apply.
     timeout_s    clone_voice budget         (300s)
     voice        tts_audiobook default     (qwen3_tts clone)
     voice_read   tts_read default          (pocket_tts catalog)
-    delivery_model  voice_design_deliver default (qwen3_tts_vd)
 
 An unset voice falls back to the voice already configured for Hermes's own
 speech (``tts.pocket_tts.voice`` / ``tts.qwen3_tts.voice``), then to the
@@ -23,7 +22,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 
 from .audiobook import (
@@ -32,12 +30,9 @@ from .audiobook import (
     SpeechError,
     list_voices,
     read_file_text,
-    safe_join,
     save_audio,
-    slugify,
     speech,
     synthesize_audiobook,
-    synthesize_voice_design,
 )
 from .clone_voice import (
     DEFAULT_SWAP_CONFIG,
@@ -181,168 +176,6 @@ def check_fn() -> bool:
     """Always dispatchable: defaults exist; the handler reports swap-unreachable
     errors clearly instead of gating at startup."""
     return True
-
-
-SCHEMA_VOICE_DESIGN_DELIVER = {
-    "name": "voice_design_deliver",
-    "description": (
-        "Deliver a finished voice_design character card: synthesize the final "
-        "script with Qwen3 TTS VoiceDesign using the description as the voice "
-        "instruction, then write <name>.wav and <name>.json under the output "
-        "folder. The JSON contains the name, final description, identity and "
-        "script (no request). Returns both paths; deliver the audio as "
-        "MEDIA:<path>."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "name": {
-                "type": "string",
-                "description": "Character name; used for both filenames (slugified).",
-            },
-            "description": {
-                "type": "object",
-                "description": (
-                    "Final description object from voice_design "
-                    "(voice/text/context/emotion). Its 'text' is the "
-                    "VoiceDesign instruction."
-                ),
-            },
-            "identity": {
-                "type": "object",
-                "description": "Final ten-trait linguistic identity object.",
-            },
-            "script": {
-                "type": "string",
-                "description": "Final spoken script.",
-            },
-            "model": {
-                "type": "string",
-                "description": (
-                    "Optional swap model override. Default: delivery_model "
-                    "(qwen3_tts_vd)."
-                ),
-            },
-            "output_dir": {
-                "type": "string",
-                "description": (
-                    "Optional output folder. Default: plugin output_dir "
-                    "(~/Music)."
-                ),
-            },
-        },
-        "required": ["name", "description", "identity", "script"],
-    },
-}
-
-
-def _non_empty_str(value) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _as_dict(value) -> dict | None:
-    if isinstance(value, dict):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except ValueError:
-            return None
-        return parsed if isinstance(parsed, dict) else None
-    return None
-
-
-def _delivery_config() -> dict:
-    """Resolved delivery settings. Never raises; the handler reports backend
-    errors at call time."""
-    def get(key, default):
-        getter = _CONFIG_GETTER
-        if getter is None:
-            return default
-        try:
-            value = getter(key, default)
-        except Exception:  # noqa: BLE001 - config must not raise at call time
-            return default
-        return default if value is None else value
-
-    output_dir = str(get("output_dir", "") or "").strip()
-    return {
-        "base_url": str(get("base_url", SWAP_BASE)).rstrip("/"),
-        "output_dir": (str(Path(output_dir).expanduser()) if output_dir
-                       else default_output_dir()),
-        "delivery_model": str(get("delivery_model", "qwen3_tts_vd")),
-    }
-
-
-def handle_voice_design_deliver(args: dict, **kwargs) -> str:  # noqa: ARG001
-    """Write <name>.wav and <name>.json for a finished voice_design card.
-
-    The audio is the final script synthesized with Qwen3 TTS VoiceDesign,
-    using the description text as the voice instruction. The JSON card has
-    no request; it carries the name, final description, identity and script.
-    Never raises raw.
-    """
-    try:
-        name = str(args.get("name") or "").strip()
-        description = _as_dict(args.get("description"))
-        identity = _as_dict(args.get("identity"))
-        script = str(args.get("script") or "").strip()
-        if not name:
-            raise ValueError("provide 'name' (the character name)")
-        if description is None or not _non_empty_str(description.get("text")):
-            raise ValueError(
-                "'description' must be an object with a non-empty 'text' "
-                "(the VoiceDesign instruction)"
-            )
-        if identity is None or not any(_non_empty_str(v) for v in identity.values()):
-            raise ValueError("'identity' must be a non-empty object of trait values")
-        if not script:
-            raise ValueError("provide 'script' (the final spoken text)")
-
-        cfg = _delivery_config()
-        model = str(args.get("model") or cfg["delivery_model"])
-        output_dir = Path(str(args.get("output_dir") or cfg["output_dir"])).expanduser()
-        stem = slugify(name)
-        if not stem:
-            raise ValueError("'name' must contain at least one letter or number")
-
-        wav = synthesize_voice_design(
-            cfg["base_url"], script, description["text"].strip(), model=model,
-        )
-        output_dir.mkdir(parents=True, exist_ok=True)
-        audio_path = safe_join(output_dir, f"{stem}.wav")
-        audio_path.write_bytes(wav)
-
-        card = {
-            "name": name,
-            "description": description,
-            "identity": identity,
-            "script": script,
-            "meta": {
-                "format": "voice-design-character-card",
-                "version": 1,
-                "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                "audio": f"{stem}.wav",
-                "model": model,
-                "chars": len(script),
-                "bytes": len(wav),
-            },
-        }
-        json_path = safe_join(output_dir, f"{stem}.json")
-        json_path.write_text(
-            json.dumps(card, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        return json.dumps({
-            "name": name,
-            "audio_path": str(audio_path),
-            "json_path": str(json_path),
-            "model": model,
-            "chars": len(script),
-            "bytes": len(wav),
-        })
-    except Exception as exc:  # noqa: BLE001 - handler must never raise raw
-        return json.dumps({"error": str(exc)})
 
 
 def _int(value, default: int) -> int:
