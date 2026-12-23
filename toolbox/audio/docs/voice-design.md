@@ -174,6 +174,20 @@ which may be third-person narration.
 - The script step must not rewrite the description/identity; conflicts are
   reported.
 
+### Script length
+
+The script step enforces length immediately after each generation attempt.
+If the script is outside the requested range, it retries generation with a
+length-specific repair prompt. It allows the initial attempt plus up to
+`SCRIPT_MAX_RETRIES` (3) retries, for four total attempts. If every attempt
+is still out of range, `ValidationFailed` reports the target, the received
+count, and the required direction, for example:
+
+`50 words max required, provided 204. The script needs to be shorter.`
+
+This happens before verification/fixing, so a length problem is repaired at
+its origin.
+
 ### Verification
 
 Verification is semantic, separate from structural completeness. When
@@ -339,7 +353,7 @@ Unit tests are offline (no network/swap):
   `tests/test_clone_voice.py` — shared TTS/audio, voice primitives, and
   clone pipeline coverage.
 
-Current suite: **289 passed** with
+Current suite: **292 passed** with
 `uv run --with pytest --with pyyaml python -m pytest tests -q`.
 
 Live/artifact checks performed during development:

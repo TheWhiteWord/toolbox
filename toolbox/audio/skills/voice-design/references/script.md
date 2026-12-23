@@ -26,8 +26,12 @@ guidelines, not strict limits.
 
 The script step computes/uses the word count and an estimated duration;
 the auto-check uses the word range, not a strict duration. If outside the
-range, expand/compress with substantive content or trim — do not pad with
-filler to hit a number. English-only; other languages have different
+range, it retries generation with a length-specific prompt (initial plus up
+to 3 retries). If still out of range, the error states the target max/min,
+the provided count, and whether to shorten or lengthen — e.g.
+`50 words max required, provided 204. The script needs to be shorter.`
+Expand/compress with substantive content or trim — do not pad with filler
+to hit a number. English-only; other languages have different
 words/second.
 
 | Length | Single emotion | Multiple emotions (2–3) |

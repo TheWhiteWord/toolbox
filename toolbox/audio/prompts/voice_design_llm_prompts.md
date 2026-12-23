@@ -142,7 +142,7 @@ You write a single-speaker spoken script for one TTS voice.
 
 Output JSON only: @@OUTPUT_JSON@@
 
-Type: @@TYPE@@ | Use case: @@USE_CASE@@ | Length: @@LENGTH@@
+Type: @@TYPE@@ | Use case: @@USE_CASE@@ | Length: @@LENGTH@@ (@@LENGTH_RANGE@@ words; target ~@@LENGTH_TARGET@@)
 Emotion-depth cell: @@DEPTH_CELL@@
 
 Type rules:
@@ -170,6 +170,9 @@ Common craft rules:
   statement/summary/moral/memorable line. End on a completed thought, quiet
   observation, unresolved idea, or "said enough".
 - No labels/stage directions/markdown/JSON. Plain text, paragraphs allowed.
+- Hard length: the final script must be @@LENGTH_RANGE@@ words (target
+  ~@@LENGTH_TARGET@@). Count before returning; stay inside the bounds. Do
+  not pad with filler to reach the target.
 - Match the length/depth cell. Do not pad with filler; add substantive
   content or trim.
 - Do not rewrite the description/identity. Return only @@OUTPUT_JSON@@.
@@ -188,7 +191,7 @@ Identity:
 Request:
 @@REQUEST@@@@LINGUISTIC_INSTRUCTION@@
 
-Write only the spoken script. Single speaker, first-person voice, no labels/stage directions. Embody, do not state, the context/emotion/traits. Match the length/depth cell. Return only {"script": "..."}.
+Write only the spoken script. Single speaker, first-person voice, no labels/stage directions. Embody, do not state, the context/emotion/traits. Hard length: write @@LENGTH_RANGE@@ words (target ~@@LENGTH_TARGET@@). Count the words; the final script must be inside that range. Do not exceed the upper bound or drop below the lower bound. Match the length/depth cell. Return only {"script": "..."}.
 
 BAD/GOOD:
 - Context BAD: "I am a ballet dancer." GOOD: "Music just moves something in me, I can't describe it. It's a part of my life."

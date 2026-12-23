@@ -107,6 +107,8 @@ RANDOM_MODES = {
 LENGTH_TARGETS = {"short": 38, "medium": 225, "long": 450}
 LENGTH_RANGES = {"short": (30, 50), "medium": (190, 270), "long": (390, 540)}
 FIXER_MAX_TOKENS = 8000
+SCRIPT_MAX_RETRIES = 3
+SCRIPT_MAX_ATTEMPTS = SCRIPT_MAX_RETRIES + 1
 
 VOICE_ACOUSTIC_REQUIRED = (
     "pitch", "timbre", "resonance", "texture",
@@ -251,6 +253,18 @@ def _one_sentence(text: str) -> bool:
 def _in_range(count: int, length: str) -> bool:
     lo, hi = LENGTH_RANGES.get(length, (0, 10**9))
     return lo <= count <= hi
+
+
+def _length_limit_message(field: str, length: str, observed: int,
+                           unit: str = "words") -> str:
+    lo, hi = LENGTH_RANGES.get(length, (0, 10**9))
+    if observed > hi:
+        return (f"{hi} {unit} max required, provided {observed}. "
+                f"The {field} needs to be shorter.")
+    if observed < lo:
+        return (f"{lo} {unit} min required, provided {observed}. "
+                f"The {field} needs to be longer.")
+    return f"{lo}-{hi} {unit} required, provided {observed}."
 
 
 def _has_vague(text: str) -> bool:
@@ -965,6 +979,7 @@ def compose_identity(description: dict, req: dict, llm_fn,
 # ── script step ─────────────────────────────────────────────────────────
 
 def _script_system(req: dict, description: dict) -> str:
+    lo, hi = LENGTH_RANGES[req["length"]]
     return render_prompt(
         LLM_PROMPTS["script"]["system"],
         {
@@ -972,6 +987,8 @@ def _script_system(req: dict, description: dict) -> str:
             "TYPE": req["type"],
             "USE_CASE": req["use_case"],
             "LENGTH": req["length"],
+            "LENGTH_RANGE": f"{lo}-{hi}",
+            "LENGTH_TARGET": str(LENGTH_TARGETS[req["length"]]),
             "DEPTH_CELL": _depth_cell(req, description),
             "TYPE_RULES": _type_rules(req, description),
             "USE_CASE_RULES": _use_case_rules(req["use_case"]),
@@ -1035,20 +1052,24 @@ def _script_user(description: dict, identity: dict | None, req: dict,
         {k: v for k, v in req.items() if k not in ("model", "seed")},
         ensure_ascii=False, indent=2,
     )
+    lo, hi = LENGTH_RANGES[req["length"]]
     ling = ""
     if linguistic_instruction:
         ling = (f"Linguistic instruction (constraint):\n{linguistic_instruction}\n")
     repair = ""
     if previous is not None:
+        details = []
+        for issue in issues or []:
+            line = (f"- {issue.get('check')}: observed={issue.get('observed')} "
+                    f"expected={issue.get('expected')}")
+            if issue.get("message"):
+                line += f" — {issue['message']}"
+            details.append(line)
         repair = (
             "\n\nPrevious output:\n"
             f"{json.dumps(previous, ensure_ascii=False, indent=2)}\n\n"
             "Failed checks:\n"
-            + "\n".join(
-                f"- {i.get('check')}: observed={i.get('observed')} "
-                f"expected={i.get('expected')}"
-                for i in (issues or [])
-            )
+            + "\n".join(details)
             + "\n\nFix only those issues; preserve the length/depth/type/"
             "use_case and single-speaker/no-labels rules. Return only JSON."
         )
@@ -1059,6 +1080,8 @@ def _script_user(description: dict, identity: dict | None, req: dict,
             "IDENTITY": json.dumps(identity or {}, ensure_ascii=False, indent=2),
             "REQUEST": request,
             "LINGUISTIC_INSTRUCTION": ling,
+            "LENGTH_RANGE": f"{lo}-{hi}",
+            "LENGTH_TARGET": str(LENGTH_TARGETS[req["length"]]),
             "REPAIR_BLOCK": repair,
         },
     )
@@ -1071,9 +1094,13 @@ def _script_issues(script: str, req: dict, description: dict) -> list[dict]:
                  "expected": "non-empty plain text"}]
     count = _word_count(script)
     if not _in_range(count, req["length"]):
-        issues.append({"check": "script.length", "observed": count,
-                       "expected": f"{LENGTH_RANGES[req['length']][0]}-"
-                                   f"{LENGTH_RANGES[req['length']][1]} words"})
+        issues.append({
+            "check": "script.length",
+            "observed": count,
+            "expected": (f"{LENGTH_RANGES[req['length']][0]}-"
+                         f"{LENGTH_RANGES[req['length']][1]} words"),
+            "message": _length_limit_message("script", req["length"], count),
+        })
     if has_label(script):
         issues.append({"check": "script.labels", "observed": "label/markdown/JSON",
                        "expected": "plain spoken text only"})
@@ -1151,6 +1178,7 @@ def compose_script(description: dict, identity: dict | None, req: dict, llm_fn,
     system = _script_system(req, description)
     user = _script_user(description, identity, req, schema, linguistic_instruction)
     attempts = 0
+    length_retries = 0
     obj: dict | None = None
     issues: list[dict] = []
     while True:
@@ -1163,11 +1191,30 @@ def compose_script(description: dict, identity: dict | None, req: dict, llm_fn,
             issues = _script_issues(obj["script"], req, description)
         if not issues:
             break
-        if attempts >= 2:
-            raise ValidationFailed(
-                "script validation failed after one repair",
-                issues=issues, diagnostics={"output": obj, "attempts": attempts},
+        length_issue = next(
+            (i for i in issues if i.get("check") == "script.length"), None
+        )
+        if attempts >= SCRIPT_MAX_ATTEMPTS:
+            message = (length_issue or {}).get(
+                "message",
+                "script validation failed after retries",
             )
+            raise ValidationFailed(
+                message,
+                issues=issues,
+                diagnostics={
+                    "output": obj,
+                    "attempts": attempts,
+                    "length_retries": length_retries,
+                },
+            )
+        if length_issue is not None and length_retries < SCRIPT_MAX_RETRIES:
+            length_retries += 1
+            user = _script_user(
+                description, identity, req, schema,
+                linguistic_instruction, previous=obj, issues=[length_issue],
+            )
+            continue
         user = _script_user(description, identity, req, schema,
                             linguistic_instruction, previous=obj, issues=issues)
     text = obj["script"]
@@ -1176,6 +1223,7 @@ def compose_script(description: dict, identity: dict | None, req: dict, llm_fn,
         "meta": {
             "model": model,
             "attempts": attempts,
+            "length_retries": length_retries,
             "mode": "llm",
             "schema_version": "1",
             "word_count": _word_count(text),

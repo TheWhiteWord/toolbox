@@ -539,6 +539,83 @@ def test_fix_loop_revises_script_and_passes():
     assert context["feedback"]
 
 
+def test_compose_script_retries_length_up_to_three():
+    short = (
+        "Alarms replaced trumpets, queues replaced oracles, and a glowing "
+        "rectangle replaced an omens board. I still answer when the sky "
+        "cracks, but mostly I answer traffic. The rest I leave to the gods "
+        "of small print."
+    )
+    calls = []
+
+    def llm(system, user, schema, max_tokens, temperature, model):
+        calls.append(1)
+        script = SCRIPT if len(calls) <= 3 else short
+        return {"script": script}
+
+    req = {
+        "type": "with_emotion",
+        "use_case": "monologue",
+        "length": "short",
+        "name": "Ada",
+        "gender": "female",
+        "age": "30",
+        "ethnicity": "American",
+        "context": "a kitchen at dawn",
+        "emotion_instruction": "curiosity",
+    }
+    result = vd.compose_script(
+        DESCRIPTION, IDENTITY, req, llm, "", "test",
+    )
+    assert len(calls) == 4
+    assert result["meta"]["attempts"] == 4
+    assert result["meta"]["length_retries"] == 3
+    assert result["script"] == short
+
+
+def test_compose_script_length_error_reports_target_received_instruction():
+    calls = []
+
+    def llm(system, user, schema, max_tokens, temperature, model):
+        calls.append(1)
+        return {"script": SCRIPT}
+
+    req = {
+        "type": "with_emotion",
+        "use_case": "monologue",
+        "length": "short",
+        "name": "Ada",
+        "gender": "female",
+        "age": "30",
+        "ethnicity": "American",
+        "context": "a kitchen at dawn",
+        "emotion_instruction": "curiosity",
+    }
+    with pytest.raises(vd.ValidationFailed) as exc:
+        vd.compose_script(DESCRIPTION, IDENTITY, req, llm, "", "test")
+    message = str(exc.value)
+    assert "50 words max required" in message
+    assert "provided" in message
+    assert "needs to be shorter" in message
+    assert len(calls) == 4
+
+
+def test_script_prompt_states_length_range_and_target():
+    req = {
+        "type": "with_emotion",
+        "use_case": "monologue",
+        "length": "short",
+    }
+    system = vd._script_system(req, DESCRIPTION)
+    user = vd._script_user(
+        DESCRIPTION, IDENTITY, req, vd.script_llm_schema(),
+    )
+    assert "30-50 words" in system
+    assert "target ~38" in system
+    assert "30-50 words" in user
+    assert "target ~38" in user
+
+
 def test_max_iterations_returns_last_draft_not_converged():
     def kev(state, questions, model):
         return kev_fail("D4a")(state, questions, model)
