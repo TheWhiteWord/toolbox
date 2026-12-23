@@ -44,7 +44,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Check ID, e.g. A1, A2, D1a, D2b, D4c, N3."
+            "description": "Check ID, e.g. A1, A2, D1a, D2a, D4b, N3."
           },
           "category": {
             "type": "string",

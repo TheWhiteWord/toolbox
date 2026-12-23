@@ -47,7 +47,7 @@ Not verified as such:
 | ID | Check | Notes |
 |---|---|---|
 | A1 | Input/schema/locked fields | JSON parses; type gates; type/use_case/length/pins unchanged; required keys per type; no extra gated keys |
-| A2 | Description structure | one sentence; 25–50 words; vague blocklist; no script/first-person/meta; type gates; emotion form (string vs 1–3 list); context presence |
+| A2 | Description structure | one sentence; 25–50 words; vague blocklist; no script/first-person/meta; type gates; emotion form (1–3 single-word list); context presence |
 | A3 | Script length range | word count within short/medium/long range; estimate informational |
 | A4 | Script structure | non-empty plain text; no labels/stage directions/markdown/JSON; single-speaker heuristic; conservative BAD patterns |
 | A5 | Input/state integrity | non-reading has description/identity/script; reading uses the bundled text; state consistency |
@@ -108,15 +108,12 @@ D3/D4/D5 are the type-specific additions).
 | ID | Question | Issue elements |
 |---|---|---|
 | D2a | Is the script coherent with the character traits in the description/identity (age, sex, voice/identity, communication style)? | traits/coherence, age/sex, voice/identity, communication style |
-| D2b | Do quality variations (sound and delivery) happen naturally, rather than uniformly or mechanically? | quality variation, monotony, mechanical delivery, pacing |
 | D2c | Are character traits expressed in content naturally rather than exposed/declared directly? | exposure, declaration, telling vs showing |
 
 Set phrases:
 
 - D2a: "The script is not coherent with the character traits in the
   description/identity."
-- D2b: "The script does not vary sound and delivery naturally; it reads too
-  uniformly or mechanically."
 - D2c: "The script states character traits directly instead of expressing
   them in the content."
 
@@ -144,7 +141,6 @@ Applies to `with_emotion` and `both`.
 |---|---|---|
 | D4a | Is each requested emotion present/expressible in content, in the stated order/progression? (single: present/expressible) | each emotion, order, static vs progression |
 | D4b | Are the emotions expressed in content naturally rather than stated/declared (e.g., "I am sad")? | exposure, declaration, telling vs showing |
-| D4c | Does the script provide the range/depth required by the length × emotion-count cell? | per-emotion depth, overall depth, length/depth balance |
 | D4d | For multiple emotions, are transitions smooth, motivated, and non-abrupt? | transitions, abrupt shifts, motivation |
 
 Depth cell: short/single some range; medium/single good range; long/single
@@ -158,8 +154,6 @@ Set phrases:
   order/progression."
 - D4b: "The script states the emotion directly instead of expressing it in
   the content."
-- D4c: "The script does not provide enough range/depth for <emotion(s)> at
-  <length>; the depth is too shallow or too uneven for this length."
 - D4d: "The transitions between emotions are abrupt, unclear, or not
   motivated by the content."
 
@@ -198,16 +192,14 @@ Set phrases:
 
 From `docs/naturalness_verification.md`. Each criterion is one overall
 question; issue elements are the aspects named in the criterion. For
-`reading`, N1–N9 are n/a.
+`reading`, the N checks are n/a.
 
 | ID | Question | Issue elements |
 |---|---|---|
 | N1 | Does this sound like a particular person speaking, rather than generic AI-generated dialogue? | personhood, generic AI register |
 | N2 | Is vocabulary and sentence construction consistent with the character's personality? | vocabulary, sentence construction, personality consistency |
 | N3 | Does the speech have natural variation in sentence length, rhythm, structure, and expressiveness? | sentence length, rhythm, structure, expressiveness |
-| N4 | Are hesitations, fillers, repetitions, and digressions natural and purposeful rather than mechanically inserted? | hesitations, fillers, repetitions, digressions, mechanical insertion |
 | N5 | Does the speech feel spoken rather than written? | spoken vs written, polish, eloquence |
-| N6 | Are there passages that sound unnecessarily polished, theatrical, explanatory, or artificially eloquent? | polish, theatricality, explanation, eloquence |
 | N7 | Does the emotional delivery evolve naturally instead of remaining uniform? | emotional evolution, uniformity |
 | N8 | Are the opening and ending organic rather than formulaic? | opening, closing, formulaic framing |
 | N9 | Would a real person with this particular personality plausibly express themselves this way? | plausibility, personality fit |
@@ -220,11 +212,7 @@ Representative set phrases:
   character's personality."
 - N3: "The script lacks natural variation in sentence length, rhythm,
   structure, and expressiveness."
-- N4: "Hesitations, fillers, repetitions, or digressions feel mechanically
-  inserted rather than natural."
 - N5: "The script feels written rather than spoken."
-- N6: "The script contains unnecessarily polished, theatrical, explanatory,
-  or artificially eloquent passages."
 - N7: "The emotional delivery is uniform instead of evolving naturally."
 - N8: "The opening or ending is formulaic rather than organic."
 - N9: "A real person with this personality would not plausibly express

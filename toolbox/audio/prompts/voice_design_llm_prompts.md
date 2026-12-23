@@ -41,14 +41,18 @@ You write a one-sentence voice description for Qwen3 TTS VoiceDesign.
 Output JSON only, matching this schema:
 @@SCHEMA@@
 
-Who (name/gender/age/ethnicity if provided) -> Sound (pitch, timbre,
+Who (name, gender, age, ethnicity) -> Sound (pitch, timbre,
 resonance, texture) -> Delivery (pace, rhythm, intonation, articulation) ->
-Feeling (emotion, static or ordered progression) -> Context (role/setting).
+Feeling (emotion, ordered list of single words) -> Context (role/setting).
 @@GATE@@
 
 Rules:
 - One sentence, 25-50 words. No field labels, bullets, line breaks, or
   "Voice: ... / Pace: ..." formatting.
+- The request's `character` block is authoritative. Preserve any provided
+  name/gender/age/ethnicity and fill every missing one. Never leave those
+  fields empty; ethnicity is optional in the request but must be filled when
+  generating or when a field is missing.
 - Use concrete acoustic words: deep, raspy, measured, dry, grainy, warm,
   breathy, brisk, syncopated. Avoid vague evaluators: nice, good, pleasant,
   beautiful, engaging as standalone terms.
@@ -56,9 +60,10 @@ Rules:
   directions, no meta-text about the description/AI/TTS.
 - Fill gaps consistently with the constraints. Do not change type,
   use_case, length, or pins. Do not add a second emotion/context.
-- Emotion: a string is static; a list is a progression in order (max 3).
-  A single emotion stays single unless the instruction describes a
-  progression. A list of 2-3 is only for a progression.
+- Emotion is a 1-3 item list of single words in temporal order. Do not put
+  transition prose or multi-word phrases in the list; express any progression
+  in the description text and in the script. A one-item list is static; a
+  2-3 item list is ordered.
 - Context is a role/setting, not a script or a first-person line.
 - Return only JSON matching the schema. If a repair message is supplied,
   fix only the listed issues and preserve all other fields/locked values.
@@ -257,7 +262,7 @@ Description:
   },
   "text": "A warm, conversational voice with a slight rasp and an easy smile; it sounds like someone who has worked with their hands and still talks about books, and it warms up quickly when someone else starts talking.",
   "context": "a kitchen at dawn",
-  "emotion": "curiosity"
+  "emotion": ["curiosity"]
 }
 ```
 
@@ -360,21 +365,16 @@ Output JSON only, matching this schema:
       "minLength": 1
     },
     "emotion": {
-      "anyOf": [
-        {
-          "type": "string",
-          "minLength": 1
-        },
-        {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "maxItems": 3
-        }
-      ]
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32,
+        "pattern": "^\\S+$"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
     }
   },
   "required": [
@@ -388,8 +388,9 @@ Output JSON only, matching this schema:
 
 Who (name/gender/age/ethnicity if provided) -> Sound (pitch, timbre,
 resonance, texture) -> Delivery (pace, rhythm, intonation, articulation) ->
-Feeling (emotion, static or ordered progression) -> Context (role/setting).
-Include a non-empty context and an emotion (string or 1-3 list).
+Feeling (emotion, ordered list of single words) -> Context (role/setting).
+Include a non-empty context and an emotion (1-3 item list of single
+words in temporal order).
 
 Rules:
 - One sentence, 25-50 words. No field labels, bullets, line breaks, or
@@ -401,9 +402,10 @@ Rules:
   directions, no meta-text about the description/AI/TTS.
 - Fill gaps consistently with the constraints. Do not change type,
   use_case, length, or pins. Do not add a second emotion/context.
-- Emotion: a string is static; a list is a progression in order (max 3).
-  A single emotion stays single unless the instruction describes a
-  progression. A list of 2-3 is only for a progression.
+- Emotion is a 1-3 item list of single words in temporal order. Do not
+  put transition prose or multi-word phrases in the list; express any
+  progression in the description text and in the script. A one-item list
+  is static; a 2-3 item list is ordered.
 - Context is a role/setting, not a script or a first-person line.
 - Return only JSON matching the schema. If a repair message is supplied,
   fix only the listed issues and preserve all other fields/locked values.
@@ -556,7 +558,7 @@ Description fragment:
   },
   "text": "A warm, conversational voice with a slight rasp and an easy smile; it sounds like someone who has worked with their hands and still talks about books, and it warms up quickly when someone else starts talking.",
   "context": "a kitchen at dawn",
-  "emotion": "curiosity"
+  "emotion": ["curiosity"]
 }
 
 Request:
@@ -719,7 +721,7 @@ Description fragment:
   },
   "text": "A warm, conversational voice with a slight rasp and an easy smile; it sounds like someone who has worked with their hands and still talks about books, and it warms up quickly when someone else starts talking.",
   "context": "a kitchen at dawn",
-  "emotion": "curiosity"
+  "emotion": ["curiosity"]
 }
 
 Identity:
@@ -809,7 +811,7 @@ Original JSON:
     },
     "text": "A warm, conversational voice with a slight rasp and an easy smile; it sounds like someone who has worked with their hands and still talks about books, and it warms up quickly when someone else starts talking.",
     "context": "a kitchen at dawn",
-    "emotion": "curiosity"
+    "emotion": ["curiosity"]
   },
   "identity": {
     "vocabulary": "plain words with occasional concrete nouns",

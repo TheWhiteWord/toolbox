@@ -102,8 +102,8 @@ output must still pass the same schema/validation as non-random output.
 
 The description is a single prose sentence, 25–50 words, saying who the
 speaker is, how the voice sounds, how it is delivered, and — when the type
-requires — the role/setting and/or static/progressive emotion. It is a
-voice instruction, not a script.
+requires — the role/setting and/or ordered single-word emotion (the text
+may express progression). It is a voice instruction, not a script.
 
 - Formula/order: who → sound → delivery → feeling → context, omitting
   what the type does not include.
@@ -111,11 +111,15 @@ voice instruction, not a script.
   speech, stage directions, or meta-language.
 - Vague standalone evaluations (`nice`, `good`, `pleasant`, etc.) are
   blocked; evaluative terms must be anchored to a dimension/mechanism.
-- One static emotion is a string; a progression is a 2–3 item list in
-  temporal order. The description must present a string as static and a
-  list as a progression.
-- `name`/`ethnicity` are optional voice labels; ethnicity should not be
-  guessed when not provided.
+- Emotion is a 1–3 item list of single words in temporal order. Do not
+  put transition prose or multi-word phrases in the list; the description
+  text and script may express progression. A one-item list is static; a
+  2–3 item list is ordered.
+- Character fields are explicit: `name`, `gender`, and `age` are required;
+  `ethnicity` is optional in the request but is filled when missing. Random
+  and partial requests fill missing character fields; provided values win,
+  and conflicts are errors. Context/emotion are required by the type and
+  added to the canonical `character` block when applicable.
 - Type-gated keys: `quality` = voice + text; `with_context` = voice +
   context + text; `with_emotion` = voice + emotion + text; `both` =
   voice + context + emotion + text. Extra keys are rejected.
@@ -333,7 +337,7 @@ Unit tests are offline (no network/swap):
   `tests/test_clone_voice.py` — shared TTS/audio, voice primitives, and
   clone pipeline coverage.
 
-Current suite: **275 passed** with
+Current suite: **289 passed** with
 `uv run --with pytest --with pyyaml python -m pytest tests -q`.
 
 Live/artifact checks performed during development:
@@ -341,7 +345,7 @@ Live/artifact checks performed during development:
 - A real `voice_design_deliver` call produced a WAV + card; the card
   validated against `character-card.schema.json` with 0 errors.
 - A real `random_full` request produced a `both` description with a
-  generated context and one emotion string, confirming the random path.
+  generated context and a one-word emotion list, confirming the random path.
 - Earlier delivery smoke tests synthesized short/long scripts and ASR
   round-tripped the script back.
 
@@ -380,10 +384,11 @@ so check the skill registration after a live reinstall/load.
 - **Schemas are contracts, not the only logic.** The JSON files are
   complete, described contracts used by the skill/reference layer and for
   validation; the tool's runtime construction remains in `voice_design.py`.
-- **English only.** One description sentence (25–50 words); max 3 emotions
-  (a list is an ordered progression); one script speaker; no labels/stage
-  directions/markdown; no script/first-person in description/identity; no
-  acoustic terms in identity.
+- **English only.** One description sentence (25–50 words); max 3
+  single-word emotions in an ordered list (transitions live in the
+  description text/script, not the list); one script speaker; no
+  labels/stage directions/markdown; no script/first-person in
+  description/identity; no acoustic terms in identity.
 - **Verification is text/card coherence**, not acoustic quality or listener
   preference. Content responsibility stays with the caller.
 

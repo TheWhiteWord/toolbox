@@ -148,12 +148,12 @@ def test_verification_reference_has_checks_decider_and_set_phrases():
     check_ids = []
     for prefix, letters in (
         ("d1", "abc"),
-        ("d2", "abc"),
+        ("d2", "ac"),
         ("d3", "ab"),
-        ("d4", "abcd"),
+        ("d4", "abd"),
         ("d5", "ab"),
         ("d6", "ab"),
-        ("n", "123456789"),
+        ("n", "1235789"),
     ):
         check_ids.extend(f"{prefix}{letter}" for letter in letters)
     for check_id in check_ids:

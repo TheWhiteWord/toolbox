@@ -49,13 +49,15 @@ skipped (`reading`), say why.
 ## Inputs
 
 - `type`: `quality` (voice only), `with_context` (voice + role/setting),
-  `with_emotion` (voice + static/progressive emotion), `both` (all).
+  `with_emotion` (voice + ordered single-word emotion list), `both` (all).
 - `use_case`: `conversational`, `monologue`, or `reading`.
 - `length`: `short` (~30–50 words), `medium` (~190–270), `long`
   (~390–540); English for this iteration.
 - constraints: name/gender/age/ethnicity, context, and
-  `emotion_instruction` (needed for emotion types; max 3 emotions; a list
-  is an ordered progression).
+  `emotion_instruction` (needed for emotion types; 1-3 single-word entries
+  in temporal order, max 3). The description JSON carries the same ordered
+  list; transitions are expressed in the description text and script, not
+  in the list.
 - pins/random: if random, `use_case` is required; pins are optional.
 - `reading`: no script generation; use the bundled 216-word passage.
   Description/identity are voice-spec parts and may be supplied; identity

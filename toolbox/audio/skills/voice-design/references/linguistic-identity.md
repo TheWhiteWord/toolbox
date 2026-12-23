@@ -67,7 +67,7 @@ type/use_case/length:
   adaptation should fit the context's role/setting; the identity helps
   the script embody the context without stating it.
 - `with_emotion`: expressiveness, fluency, and verbal habits should leave
-  room for the static or progressive emotion. The identity must not label
+  room for the ordered emotion list (the text may express progression). The identity must not label
   or announce the emotion; it enables the script to express it.
 - `both`: both constraints apply; context motivates the emotional
   delivery, and the language profile supports it.

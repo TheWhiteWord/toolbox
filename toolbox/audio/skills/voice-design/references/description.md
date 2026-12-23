@@ -11,7 +11,7 @@ setting. It is not a script, not a form, and not a list of labels.
 |---|---|---|---|
 | `quality` | at least one constraint; no emotion instruction | `voice`, `text` | Who + sound + delivery; neutral reference voice |
 | `with_context` | at least one constraint; context optional (compose it) | `voice`, `context`, `text` | Who + sound + delivery + a role/setting the script can embody |
-| `with_emotion` | at least one constraint + `emotion_instruction` naming ≥1 emotion/progression | `voice`, `emotion`, `text` | Who + sound + delivery + static or progressive feeling |
+| `with_emotion` | at least one constraint + `emotion_instruction` naming 1–3 single-word emotions | `voice`, `emotion`, `text` | Who + sound + delivery + ordered single-word emotions; text may express progression |
 | `both` | at least one constraint + `emotion_instruction`; context optional (compose it) | `voice`, `context`, `emotion`, `text` | All five; context motivates the emotional progression |
 
 `with_context` and `with_emotion` are independent; `both` is their union.
@@ -32,7 +32,7 @@ Assemble in this order, omitting what the type does not include:
 **Who** (name if any, gender, age, ethnicity if any) →
 **Sound** (pitch, timbre, resonance, texture) →
 **Delivery** (pace, rhythm, intonation, articulation) →
-**Feeling** (emotion; static or ordered progression) →
+**Feeling** (emotion; ordered 1–3 single words; text may express progression) →
 **Context** (role/setting).
 
 One sentence, 25–50 whitespace-separated words. No field labels, bullets,

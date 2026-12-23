@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import cast
 
 import pytest
 
@@ -64,7 +65,7 @@ DESCRIPTION = {
         "talking."
     ),
     "context": "a kitchen at dawn",
-    "emotion": "curiosity",
+    "emotion": ["curiosity"],
 }
 
 REQUEST = {
@@ -154,7 +155,7 @@ def fake_llm(system, user, schema, max_tokens, temperature, model):
         if type_ in ("with_context", "both"):
             out["context"] = "a kitchen at dawn"
         if type_ in ("with_emotion", "both"):
-            out["emotion"] = "curiosity"
+            out["emotion"] = ["curiosity"]
         return out
     if all(t in props for t in vd.IDENTITY_TRAITS):
         return dict(IDENTITY)
@@ -197,6 +198,221 @@ def test_random_emotion_modes_do_not_require_emotion_instruction():
 def test_non_random_requires_emotion_instruction():
     with pytest.raises(vd.InputError):
         vd.normalize_request({"type": "both", "use_case": "monologue"})
+
+
+def test_normalize_builds_character_block_from_top_level():
+    req = vd.normalize_request({
+        "type": "both",
+        "use_case": "monologue",
+        "name": "Ada",
+        "gender": "female",
+        "emotion_instruction": "curiosity",
+    })
+    assert req["character"] == {
+        "name": "Ada",
+        "gender": "female",
+        "age": None,
+        "ethnicity": None,
+    }
+
+
+def test_normalize_random_full_character_block_starts_empty():
+    req = vd.normalize_request({
+        "random": "random_full",
+        "use_case": "monologue",
+        "length": "short",
+    })
+    assert req["type"] == "both"
+    assert req["character"] == {
+        "name": None,
+        "gender": None,
+        "age": None,
+        "ethnicity": None,
+    }
+
+
+def test_normalize_character_conflicts_with_top_level():
+    with pytest.raises(vd.InputError):
+        vd.normalize_request({
+            "type": "both",
+            "use_case": "monologue",
+            "name": "Ada",
+            "character": {"name": "Bob"},
+        })
+
+
+def test_pipeline_fills_character_for_random_full():
+    result = vd.run_voice_design(
+        {"random": "random_full", "use_case": "monologue", "length": "medium"},
+        settings(verify_by_default=False, enabled=False),
+        fake_llm, kev_all, fix_script(SCRIPT),
+    )
+    assert result["status"] == "ok"
+    char = result["request"]["character"]
+    assert all(char[key] for key in vd.CHARACTER_FIELDS)
+    for key in vd.CHARACTER_FIELDS:
+        assert result["request"][key] == char[key]
+    assert char["context"] == "a kitchen at dawn"
+    assert char["emotion"] == ["curiosity"]
+
+
+def test_description_emotion_schema_is_single_word_list():
+    emotion_schema = vd.description_llm_schema("both")["properties"]["emotion"]
+    assert emotion_schema["type"] == "array"
+    assert emotion_schema["items"]["pattern"] == r"^\S+$"
+    assert emotion_schema["minItems"] == 1
+    assert emotion_schema["maxItems"] == 3
+
+
+def test_description_issues_rejects_string_or_multiword_emotion():
+    base = {**DESCRIPTION, "emotion": "curiosity"}
+    assert any(i["check"] == "emotion.form"
+               for i in vd._description_issues(base, REQUEST))
+
+    base = {**DESCRIPTION, "emotion": ["dry nostalgia"]}
+    assert any(i["check"] == "emotion.form"
+               for i in vd._description_issues(base, REQUEST))
+
+
+def test_description_text_may_carry_progression_but_emotion_list_is_words():
+    description = {
+        **DESCRIPTION,
+        "text": (
+            "A dry, grainy mid-low voice, a Korean-American woman in her early "
+            "sixties with chest-forward resonance and a faint rasp, measured "
+            "pace, unhurried rhythm, restrained intonation with downward drops, "
+            "crisp but softened articulation, a retired radio night host alone "
+            "with decades of archived tapes, wry detachment easing into "
+            "unguarded tenderness."
+        ),
+        "emotion": ["wryness", "tenderness"],
+    }
+    assert vd._description_issues(description, REQUEST) == []
+
+
+def test_finalize_character_emotion_is_single_word_list():
+    req = vd.normalize_request({
+        "type": "both",
+        "use_case": "monologue",
+        "length": "short",
+        "name": "Mira Han",
+        "gender": "female",
+        "age": "early sixties",
+        "ethnicity": "Korean-American",
+        "context": "a retired radio night host alone late at night",
+        "emotion_instruction": "wryness softening into tenderness",
+    })
+    description = {
+        **DESCRIPTION,
+        "voice": {**cast(dict, DESCRIPTION["voice"]), "name": "Mira Han",
+                  "age": "early sixties",
+                  "ethnicity": "Korean-American"},
+        "context": "a retired radio night host alone late at night",
+        "emotion": ["wryness", "tenderness"],
+    }
+    req = vd._finalize_character(req, description)
+    assert req["character"]["emotion"] == ["wryness", "tenderness"]
+
+
+def test_pipeline_fills_missing_partial_character_fields():
+    result = vd.run_voice_design(
+        {
+            "type": "both",
+            "use_case": "monologue",
+            "length": "medium",
+            "name": "Ada",
+            "gender": "female",
+            "emotion_instruction": "curiosity",
+        },
+        settings(verify_by_default=False, enabled=False),
+        fake_llm, kev_all, fix_script(SCRIPT),
+    )
+    assert result["status"] == "ok"
+    char = result["request"]["character"]
+    assert char["name"] == "Ada"
+    assert char["gender"] == "female"
+    assert char["age"] == "30"
+    assert char["ethnicity"] == "American"
+    assert result["request"]["age"] == "30"
+    assert result["request"]["ethnicity"] == "American"
+
+
+def test_pipeline_rejects_character_conflict():
+    def llm(system, user, schema, max_tokens, temperature, model):
+        out = json.loads(json.dumps(DESCRIPTION))
+        out["voice"]["gender"] = "male"
+        return out
+
+    with pytest.raises(vd.ValidationFailed):
+        vd.compose_description(
+            {"type": "both", "use_case": "monologue", "gender": "female"},
+            llm, "test",
+        )
+
+
+def test_pipeline_rejects_missing_character_fields():
+    def llm(system, user, schema, max_tokens, temperature, model):
+        out = json.loads(json.dumps(DESCRIPTION))
+        for key in ("name", "ethnicity"):
+            out["voice"].pop(key)
+        return out
+
+    with pytest.raises(vd.ValidationFailed):
+        vd.compose_description(
+            {"type": "both", "use_case": "monologue"},
+            llm, "test",
+        )
+
+
+def test_pipeline_does_not_return_incomplete_character():
+    def llm(system, user, schema, max_tokens, temperature, model):
+        out = json.loads(json.dumps(DESCRIPTION))
+        out["voice"].pop("name")
+        out["voice"].pop("ethnicity")
+        return out
+
+    result = vd.run_voice_design(
+        {"random": "random_full", "use_case": "monologue", "length": "medium"},
+        settings(verify_by_default=False, enabled=False),
+        llm, kev_all, fix_script(SCRIPT),
+    )
+    assert result["status"] == "error"
+    assert result["code"] == "validation_failed"
+
+
+def test_fixer_cannot_change_character_block():
+    request = {**REQUEST, "character": {
+        "name": "Ada",
+        "gender": "female",
+        "age": "30",
+        "ethnicity": "American",
+    }}
+
+    def fix(context):
+        return {
+            "script": FIXED_SCRIPT,
+            "character": {**context["original"]["request"]["character"],
+                          "name": "Other"},
+        }
+
+    with pytest.raises(vd.ScopeViolation):
+        vd.run_verification(
+            payload(request=request), settings(max_fix_iterations=1),
+            kev_fail("D4a"), fix, "",
+        )
+
+
+def test_auto_checks_require_character_fields():
+    request = dict(REQUEST)
+    request["character"] = {"name": None, "gender": None, "age": None,
+                            "ethnicity": None}
+    for key in ("name", "gender", "age", "ethnicity"):
+        request.pop(key)
+    checks = {c["id"]: c for c in vd.build_auto_checks(
+        payload(request=request), vd.default_reading_text(),
+    )}
+    assert checks["A1"]["passed"] is False
+    assert any(i["check"] == "character.name" for i in checks["A1"]["issues"])
 
 
 # ── auto checks ───────────────────────────────────────────────────────
@@ -495,7 +711,13 @@ def test_handler_fixer_receives_full_json(handler_env, monkeypatch):
     assert result["status"] == "ok"
     assert result["verified"] is True
     assert seen["target"] == "script"
-    assert seen["original"]["request"] == REQUEST
+    request = seen["original"]["request"]
+    assert request["character"]["name"] == "Ada"
+    assert request["character"]["gender"] == "female"
+    assert request["character"]["age"] == "30"
+    assert request["character"]["ethnicity"] == "American"
+    assert request["character"]["context"] == "a kitchen at dawn"
+    assert request["character"]["emotion"] == ["curiosity"]
     assert seen["feedback"]
 
 
@@ -543,10 +765,15 @@ def test_prompt_files_are_the_sources():
     for step in ("description", "identity", "script", "fixer"):
         assert vd.LLM_PROMPTS[step]["system"].strip()
         assert vd.LLM_PROMPTS[step]["user"].strip()
-    assert len(vd.DECISION_SPECS) == 25
+    assert len(vd.DECISION_SPECS) == 21
     assert vd.DECISION_SPECS == vd.VER_PROMPTS["checks"]
     assert len(vd.VER_PROMPTS["auto_checks"]) == 6
-    assert len(vd.VER_PROMPTS["sample_question_set"]["questions"]) == 102
+    assert len(vd.VER_PROMPTS["sample_question_set"]["questions"]) == 82
+    removed = {"D2b", "D4c", "N4", "N6"}
+    assert not (removed & {spec["id"] for spec in vd.DECISION_SPECS})
+    question_ids = vd.VER_PROMPTS["sample_question_set"]["questions"]
+    assert not any(qid == removed_id or qid.startswith(removed_id + "__")
+                  for removed_id in removed for qid in question_ids)
     llm_md = (vd.PROMPTS_DIR / "voice_design_llm_prompts.md").read_text(
         encoding="utf-8")
     assert "## Filled example" in llm_md

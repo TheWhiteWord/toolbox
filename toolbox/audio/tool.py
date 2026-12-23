@@ -220,6 +220,21 @@ SCHEMA_VOICE_DESIGN = {
             "gender": {"type": "string"},
             "age": {"type": "string"},
             "ethnicity": {"type": "string"},
+            "character": {
+                "type": "object",
+                "description": (
+                    "Optional canonical character block. If provided, its "
+                    "values are authoritative and missing fields are filled; "
+                    "top-level name/gender/age/ethnicity are mirrors."
+                ),
+                "properties": {
+                    "name": {"type": "string"},
+                    "gender": {"type": "string"},
+                    "age": {"type": "string"},
+                    "ethnicity": {"type": "string"},
+                },
+                "additionalProperties": False,
+            },
             "context": {"type": "string"},
             "emotion_instruction": {"type": "string"},
             "linguistic_instruction": {"type": "string"},

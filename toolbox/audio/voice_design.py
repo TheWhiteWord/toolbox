@@ -107,11 +107,13 @@ RANDOM_MODES = {
 LENGTH_TARGETS = {"short": 38, "medium": 225, "long": 450}
 LENGTH_RANGES = {"short": (30, 50), "medium": (190, 270), "long": (390, 540)}
 
-VOICE_REQUIRED = (
-    "gender", "age", "pitch", "timbre", "resonance", "texture",
+VOICE_ACOUSTIC_REQUIRED = (
+    "pitch", "timbre", "resonance", "texture",
     "pace", "rhythm", "intonation", "articulation",
 )
-VOICE_OPTIONAL = ("name", "ethnicity")
+CHARACTER_FIELDS = ("name", "gender", "age", "ethnicity")
+CHARACTER_REQUIRED = ("name", "gender", "age")
+CHARACTER_OPTIONAL = ("ethnicity",)
 IDENTITY_TRAITS = (
     "vocabulary", "formality", "directness", "expressiveness", "fluency",
     "sentence_habits", "verbal_habits", "humour", "communication_style",
@@ -219,8 +221,12 @@ class ScopeViolation(VoiceDesignError):
 
 # ── small text helpers ─────────────────────────────────────────────────
 
-def _non_empty_str(value) -> bool:
+def _non_empty_str(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _clean_str(value) -> str | None:
+    return str(value).strip() if _non_empty_str(value) else None
 
 
 def _word_count(text: str) -> int:
@@ -275,18 +281,39 @@ def _has_acoustic(text: str) -> bool:
     return bool(words & ACOUSTIC_TERMS)
 
 
-def _emotion_is_progression(instruction: str) -> bool:
-    t = str(instruction or "").lower()
-    if re.search(r"->|→|then|moving from|starts? .* and ends?|from .* to |progression", t):
-        return True
-    # two or more emotion-ish words plus a transition cue
-    return False
+_WORD_ONLY = re.compile(r"^\S+$")
+
+
+def _emotion_entries(value: object) -> list[str] | None:
+    """Return an ordered 1-3 list of single-word emotions, or None.
+
+    Multi-word entries are transitions/prose and do not belong in the JSON
+    emotion definition; they are expressed in the description text/script.
+    """
+    if isinstance(value, list):
+        if not 1 <= len(value) <= 3:
+            return None
+        entries: list[str] = []
+        for item in value:
+            if not _non_empty_str(item):
+                return None
+            text = str(item).strip()
+            if not _WORD_ONLY.match(text):
+                return None
+            entries.append(text)
+        return entries
+    if _non_empty_str(value):
+        text = str(value).strip()
+        if _WORD_ONLY.match(text):
+            return [text]
+    return None
 
 
 def _emotion_list(description: dict) -> list[str]:
+    entries = _emotion_entries((description or {}).get("emotion"))
+    if entries is not None:
+        return entries
     emo = (description or {}).get("emotion")
-    if isinstance(emo, list):
-        return [str(e) for e in emo if _non_empty_str(e)]
     return [str(emo)] if _non_empty_str(emo) else []
 
 
@@ -323,11 +350,32 @@ def _looks_non_english(*texts: str) -> bool:
     )
 
 
+def _character_from_request(req: dict) -> dict[str, str | None]:
+    char = req.get("character")
+    if char is not None and not isinstance(char, dict):
+        raise InputError("character must be an object")
+    source = char if isinstance(char, dict) else {}
+    values: dict[str, str | None] = {}
+    for key in CHARACTER_FIELDS:
+        value = source.get(key, req.get(key))
+        values[key] = _clean_str(value)
+    if isinstance(char, dict):
+        for key in CHARACTER_FIELDS:
+            top = req.get(key)
+            if (_non_empty_str(top) and _non_empty_str(char.get(key))
+                    and str(top).strip().lower() != str(char.get(key)).strip().lower()):
+                raise InputError(
+                    f"character.{key} conflicts with the top-level {key} field"
+                )
+    return values
+
+
 def normalize_request(raw: dict) -> dict:
     """Validate/normalize a voice_design request. Raises InputError."""
     if not isinstance(raw, dict):
         raise InputError("request must be a JSON object")
     req = dict(raw)
+    req["character"] = _character_from_request(req)
     random_mode = req.get("random")
     explicit_type = req.get("type")
     if random_mode:
@@ -363,8 +411,9 @@ def normalize_request(raw: dict) -> dict:
             raise InputError("emotion_instruction must name an emotion or a progression")
     if not random_mode and req["use_case"] != "reading":
         constraints = [
-            req.get("name"), req.get("gender"), req.get("age"),
-            req.get("ethnicity"), req.get("context"),
+            req["character"][key] for key in CHARACTER_FIELDS
+        ] + [
+            req.get("context"),
             req.get("emotion_instruction"),
         ]
         if not any(_non_empty_str(c) for c in constraints):
@@ -384,29 +433,33 @@ def normalize_request(raw: dict) -> dict:
 
 def _emotion_schema():
     return {
-        "anyOf": [
-            {"type": "string", "minLength": 1},
-            {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 3,
-            },
-        ]
+        "type": "array",
+        "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": r"^\S+$",
+        },
+        "minItems": 1,
+        "maxItems": 3,
+        "uniqueItems": True,
     }
 
 
 def description_llm_schema(type_: str) -> dict:
-    voice_props = {key: {"type": "string", "minLength": 1} for key in VOICE_REQUIRED}
-    voice_props["name"] = {"type": "string"}
-    voice_props["ethnicity"] = {"type": "string"}
+    voice_props = {key: {"type": "string", "minLength": 1}
+                   for key in VOICE_ACOUSTIC_REQUIRED}
+    for key in CHARACTER_FIELDS:
+        voice_props[key] = {"type": "string"}
     schema = {
         "type": "object",
         "properties": {
             "voice": {
                 "type": "object",
                 "properties": voice_props,
-                "required": list(VOICE_REQUIRED),
+                "required": list(dict.fromkeys(
+                    list(VOICE_ACOUSTIC_REQUIRED) + list(CHARACTER_FIELDS)
+                )),
                 "additionalProperties": False,
             },
             "text": {"type": "string", "minLength": 1},
@@ -478,10 +531,10 @@ def _description_system(type_: str) -> str:
     gates = {
         "quality": "No context or emotion keys. Voice/identity only.",
         "with_context": "Include a non-empty context. No emotion key.",
-        "with_emotion": "Include a non-empty emotion (string or 1-3 list). "
-        "No context key.",
-        "both": "Include a non-empty context and an emotion (string or 1-3 "
-        "list).",
+        "with_emotion": "Include a non-empty emotion as a 1-3 item list "
+        "of single words in temporal order. No context key.",
+        "both": "Include a non-empty context and an emotion (1-3 item list "
+        "of single words in temporal order).",
     }[type_]
     return render_prompt(
         LLM_PROMPTS["description"]["system"],
@@ -549,15 +602,27 @@ def _description_issues(obj: Any, req: dict) -> list[dict]:
         issues.append({"check": "voice_object", "observed": type(voice).__name__,
                        "expected": "object"})
         return issues
-    for key in VOICE_REQUIRED:
+    for key in VOICE_ACOUSTIC_REQUIRED:
         if not _non_empty_str(voice.get(key)):
             issues.append({"check": f"voice.{key}", "observed": "missing/empty",
                            "expected": "non-empty string"})
-    for key in VOICE_OPTIONAL:
-        if key in voice and voice[key] is not None and not isinstance(voice[key], str):
-            issues.append({"check": f"voice.{key}", "observed": type(voice[key]).__name__,
-                           "expected": "string or omitted"})
-    extra_voice = set(voice) - set(VOICE_REQUIRED) - set(VOICE_OPTIONAL)
+    for key in CHARACTER_FIELDS:
+        if not _non_empty_str(voice.get(key)):
+            issues.append({"check": f"voice.{key}", "observed": "missing/empty",
+                           "expected": "non-empty character field"})
+    provided = req.get("character")
+    if not isinstance(provided, dict):
+        provided = {}
+    for key in CHARACTER_FIELDS:
+        expected = _clean_str(provided.get(key)) or _clean_str(req.get(key))
+        actual = _clean_str(voice.get(key))
+        if (expected and actual
+                and key in ("name", "gender", "ethnicity")
+                and actual.lower() != expected.lower()):
+            issues.append({"check": f"voice.{key}.mismatch",
+                           "observed": actual, "expected": expected})
+    extra_voice = (set(VOICE_ACOUSTIC_REQUIRED) | set(CHARACTER_FIELDS))
+    extra_voice = set(voice) - extra_voice
     if extra_voice:
         issues.append({"check": "voice.extra_keys", "observed": sorted(extra_voice),
                        "expected": "no extra voice keys"})
@@ -598,25 +663,20 @@ def _description_issues(obj: Any, req: dict) -> list[dict]:
                        "expected": "absent for this type"})
 
     if req["type"] in ("with_emotion", "both"):
-        progression = _emotion_is_progression(req.get("emotion_instruction", ""))
-        if isinstance(emo, list):
-            if len(emo) > 3:
-                issues.append({"check": "emotion.form", "observed": len(emo),
-                               "expected": "1-3 emotions"})
-            if len(emo) == 1:
-                pass  # normalized later
-            elif not progression:
-                issues.append({"check": "emotion.form",
-                               "observed": "list without progression",
-                               "expected": "string for a single emotion"})
-        elif isinstance(emo, str):
-            if progression:
-                issues.append({"check": "emotion.form",
-                               "observed": "string for a progression",
-                               "expected": "list in temporal order"})
+        if isinstance(emo, str):
+            issues.append({"check": "emotion.form",
+                           "observed": "string",
+                           "expected": "list of 1-3 single words in temporal order"})
+        elif not isinstance(emo, list):
+            issues.append({"check": "emotion.form",
+                           "observed": type(emo).__name__,
+                           "expected": "list of 1-3 single words in temporal order"})
         else:
-            issues.append({"check": "emotion", "observed": "missing/invalid",
-                           "expected": "non-empty string or 1-3 list"})
+            entries = _emotion_entries(emo)
+            if entries is None:
+                issues.append({"check": "emotion.form",
+                               "observed": emo,
+                               "expected": "1-3 single words in temporal order"})
     elif emo not in (None, ""):
         issues.append({"check": "emotion.gated", "observed": "present",
                        "expected": "absent for this type"})
@@ -627,16 +687,98 @@ def _description_fragment(obj: dict, req: dict) -> dict:
     voice = obj["voice"]
     ctx = obj.get("context")
     emo = obj.get("emotion")
-    if isinstance(emo, list) and len(emo) == 1:
-        emo = emo[0]
+    entries = _emotion_entries(emo)
+    if entries is not None:
+        emo = entries
+    elif not _non_empty_str(emo):
+        emo = None
     if not _non_empty_str(ctx):
         ctx = None
-    if not _non_empty_str(emo):
-        emo = None
     return {"voice": voice, "context": ctx, "emotion": emo, "text": obj["text"]}
 
 
-def _call_llm(llm_fn, system: str, user: str, schema: dict, max_tokens: int,
+def _finalize_character(req: dict, description: dict) -> dict:
+    """Fill any missing character fields and add a canonical character block.
+
+    Provided values win. Description-generated values fill missing ones.
+    Missing required fields or conflicting name/gender/ethnicity are hard
+    errors so no incomplete card is returned.
+    """
+    voice = description.get("voice") if isinstance(description, dict) else None
+    if not isinstance(voice, dict):
+        raise ValidationFailed(
+            "description.voice is missing or invalid",
+            issues=[{"check": "description.voice", "observed": type(voice).__name__,
+                     "expected": "object"}],
+        )
+    char = req.get("character")
+    if not isinstance(char, dict):
+        char = {}
+    issues: list[dict] = []
+    final: dict[str, str] = {}
+    for key in CHARACTER_FIELDS:
+        provided = _clean_str(char.get(key)) or _clean_str(req.get(key))
+        generated = _clean_str(voice.get(key))
+        if provided:
+            if (key in ("name", "gender", "ethnicity") and generated
+                    and generated.lower() != provided.lower()):
+                issues.append({
+                    "check": f"character.{key}.conflict",
+                    "observed": generated,
+                    "expected": provided,
+                })
+            final[key] = provided
+        elif generated:
+            final[key] = generated
+        else:
+            issues.append({
+                "check": f"character.{key}",
+                "observed": "missing",
+                "expected": "provided or generated character field",
+            })
+    if issues:
+        raise ValidationFailed(
+            "character fields are missing or conflict with the description",
+            issues=issues,
+            diagnostics={"description": description},
+        )
+
+    char = dict(char)
+    char.update(final)
+    if req["type"] in ("with_context", "both"):
+        context = description.get("context")
+        if not _non_empty_str(context):
+            issues.append({"check": "character.context", "observed": "missing",
+                           "expected": "non-empty context"})
+        else:
+            char["context"] = str(context).strip()
+    if req["type"] in ("with_emotion", "both"):
+        emotion = _emotion_entries(description.get("emotion"))
+        if not emotion:
+            issues.append({"check": "character.emotion", "observed": "missing",
+                           "expected": "non-empty single-word emotion list"})
+        else:
+            char["emotion"] = emotion
+    if issues:
+        raise ValidationFailed(
+            "type-required context/emotion is missing from the description",
+            issues=issues,
+            diagnostics={"description": description},
+        )
+
+    req["character"] = char
+    for key in CHARACTER_FIELDS:
+        req[key] = final[key]
+    if req["type"] in ("with_context", "both") and not _non_empty_str(req.get("context")):
+        req["context"] = char["context"]
+    if req["type"] in ("with_emotion", "both") and not _non_empty_str(
+        req.get("emotion_instruction") or req.get("emotion")
+    ):
+        req["emotion"] = char["emotion"]
+    return req
+
+
+def _call_llm(llm_fn, system, user, schema, max_tokens,
               temperature: float, model: str) -> dict:
     try:
         out = llm_fn(system, user, schema, max_tokens, temperature, model)
@@ -1075,11 +1217,11 @@ def _applies(spec: dict, payload: dict) -> bool:
         req_emo = req.get("emotion_instruction")
         req_multi = isinstance(req_emo, list) and len(req_emo) > 1
         return type_ in ("with_emotion", "both") and (desc_multi or req_multi)
-    if sid in ("D2a", "D2b", "D2c"):
+    if sid in ("D2a", "D2c"):
         return non_reading
     if sid in ("D3a", "D3b"):
         return type_ in ("with_context", "both")
-    if sid in ("D4a", "D4b", "D4c"):
+    if sid in ("D4a", "D4b"):
         return type_ in ("with_emotion", "both")
     if sid == "D4d":
         return type_ in ("with_emotion", "both") and _is_multi_emotion(desc)
@@ -1142,12 +1284,6 @@ def _set_phrase(spec: dict, payload: dict, issue_elements: list[dict]) -> str:
         selected = [str(e.get("element")) for e in issue_elements if e.get("element")]
         if selected:
             return "The script lacks natural variation in " + ", ".join(selected) + "."
-    if sid == "D4c":
-        emotions = _emotion_list(payload.get("description") or {})
-        emo_text = ", ".join(emotions) if emotions else "the requested emotions"
-        length = (payload.get("request") or {}).get("length", "medium")
-        return (f"The script does not provide enough range/depth for {emo_text} "
-                f"at {length}; the depth is too shallow or too uneven for this length.")
     if sid in ("D1a", "D1b") and issue_elements:
         first = issue_elements[0].get("element")
         if first:
@@ -1293,6 +1429,14 @@ def _a1_issues(payload: dict) -> list[dict]:
     if req.get("length") not in LENGTHS:
         issues.append({"check": "request.length", "observed": req.get("length"),
                        "expected": f"one of {LENGTHS}"})
+    char = req.get("character")
+    if not isinstance(char, dict):
+        char = {}
+    for key in CHARACTER_FIELDS:
+        value = char.get(key) or req.get(key)
+        if not _non_empty_str(value):
+            issues.append({"check": f"character.{key}", "observed": "missing",
+                           "expected": "non-empty character field"})
     desc = payload.get("description")
     if (not isinstance(desc, dict) or not isinstance(desc.get("voice"), dict)
             or not _non_empty_str(desc.get("text"))):
@@ -1479,9 +1623,9 @@ def _target_for(failures: list[dict]) -> str | None:
     description_ids = {"D1a", "D1b", "D1c", "A2"}
     script_ids = {
         "A3", "A4",
-        "D2a", "D2b", "D2c", "D3a", "D3b", "D4a", "D4b", "D4c", "D4d",
+        "D2a", "D2c", "D3a", "D3b", "D4a", "D4b", "D4d",
         "D5a", "D5b", "D6a", "D6b",
-        *(f"N{i}" for i in range(1, 10)),
+        *(f"N{i}" for i in (1, 2, 3, 5, 7, 8, 9)),
     }
     desc = bool(ids & description_ids)
     script = bool(ids & script_ids)
@@ -1501,6 +1645,11 @@ def _apply_revision(payload: dict, revision: Any, target: str | None):
     req = original.get("request") or {}
     if "request" in revision and revision["request"] != req:
         return payload, "the fixer changed the locked request"
+    if ("character" in revision and revision.get("character") != original.get("character")):
+        return payload, "the fixer changed the character block (not a fix target)"
+    for key in ("name", "gender", "age", "ethnicity"):
+        if key in revision and revision[key] != original.get(key):
+            return payload, f"the fixer changed the locked {key} field"
     desc = revision.get("description")
     script = revision.get("script")
     ident = revision.get("identity")
@@ -1676,7 +1825,10 @@ def run_voice_design(request: dict, settings: dict, llm_fn, kev_fn, fix_fn,
     except VoiceDesignError as exc:
         return _step_error("description", exc)
     description = desc_result["description"]
-
+    try:
+        req = _finalize_character(req, description)
+    except VoiceDesignError as exc:
+        return _step_error("character", exc)
     try:
         ident_result = compose_identity(
             description, req, llm_fn, model, settings["llm_timeout_s"],
