@@ -221,6 +221,23 @@ Rules (`hermes_cli/plugins_content.py:42-60`):
 - Registered skills are **read-only** (not editable via `skill_manage`), are
   not copied into `~/.hermes/skills/`, and vanish when the plugin is disabled.
 
+**Profile-list exposure.** `hermes skills list` does not enumerate skills
+registered by a plugin at runtime (`toolbox-web:web-research`). If a plugin
+skill must appear as a normal local skill in a profile, symlink it into
+that profile's skills tree, pointing at the installed plugin skill:
+
+```bash
+mkdir -p ~/.hermes/profiles/<profile>/skills/<category>
+ln -s ~/.hermes/plugins/<plugin>/skills/<skill> \
+  ~/.hermes/profiles/<profile>/skills/<category>/<skill>
+```
+
+Do this only for profiles with the plugin enabled, so a disabled plugin
+does not leave a dangling/unwanted skill. Precedent:
+`researcher/skills/research/web-research` is a local copy (now stale);
+`dev/skills/audio/voice-design` is a symlink to the current installed
+plugin skill. Prefer the symlink so plugin updates propagate.
+
 ## 8. Verifying a plugin
 
 ```bash
