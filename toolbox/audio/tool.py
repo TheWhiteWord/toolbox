@@ -489,7 +489,7 @@ def _fix_fn(base_url: str, model: str, timeout_s: int):
         content = voice_design.chat_completion(
             base_url, model, system, user, schema,
             context.get("max_tokens", 8000), context.get("temperature", 0.3),
-            timeout_s,
+            timeout_s, reasoning_effort="none",
         )
         try:
             return json.loads(_strip_fences(content))

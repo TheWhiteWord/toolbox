@@ -730,7 +730,7 @@ def handler_env(monkeypatch):
     tool.bind_config(lambda key, default: cfg.get(key, default))
 
     def fake_chat(base_url, model, system, user, schema, max_tokens,
-                  temperature, timeout_s):
+                  temperature, timeout_s, reasoning_effort=None):
         return json.dumps(fake_llm("", "", schema, max_tokens, temperature, model))
 
     def fake_kev(base_url, model, state, questions, timeout_s):
@@ -818,10 +818,11 @@ def test_fixer_prompt_includes_character_card_not_generation_prompt(handler_env,
     seen = {}
 
     def fake_chat(base_url, model, system, user, schema, max_tokens,
-                  temperature, timeout_s):
+                  temperature, timeout_s, reasoning_effort=None):
         seen["user"] = user
         seen["schema"] = schema
         seen["max_tokens"] = max_tokens
+        seen["reasoning_effort"] = reasoning_effort
         return json.dumps({"script": FIXED_SCRIPT})
 
     monkeypatch.setattr(vd, "chat_completion", fake_chat)
@@ -846,7 +847,26 @@ def test_fixer_prompt_includes_character_card_not_generation_prompt(handler_env,
     assert '"identity"' in seen["user"]
     assert "script" in seen["user"]
     assert seen["max_tokens"] == 8000
+    assert seen["reasoning_effort"] == "none"
     assert seen["schema"]["properties"]["script"]["type"] == "string"
+
+
+def test_chat_completion_reasoning_effort_reaches_payload(monkeypatch):
+    seen = {}
+
+    def fake_post(url, payload, timeout_s):
+        seen["payload"] = payload
+        return {"choices": [{"message": {"content": "{}"},
+                            "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(vd, "_post_json", fake_post)
+    schema = {"type": "object", "properties": {}, "required": []}
+    vd.chat_completion("http://x", "m", "s", "u", schema, 100, 0.3, 5)
+    assert "reasoning_effort" not in seen["payload"]
+
+    vd.chat_completion("http://x", "m", "s", "u", schema, 100, 0.3, 5,
+                       reasoning_effort="none")
+    assert seen["payload"]["reasoning_effort"] == "none"
 
 
 def test_prompt_files_are_the_sources():
@@ -928,8 +948,9 @@ def test_fixer_prompt_comes_from_prompt_file(monkeypatch):
     seen = {}
 
     def fake_chat(base_url, model, system, user, schema, max_tokens,
-                  temperature, timeout_s):
+                  temperature, timeout_s, reasoning_effort=None):
         seen["user"] = user
+        seen["reasoning_effort"] = reasoning_effort
         return json.dumps({"script": FIXED_SCRIPT})
 
     monkeypatch.setattr(vd, "chat_completion", fake_chat)

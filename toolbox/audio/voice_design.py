@@ -2003,8 +2003,14 @@ def _post_json(url: str, payload: dict, timeout_s: int) -> dict:
 
 def chat_completion(base_url: str, model: str, system: str, user: str,
                     schema: dict, max_tokens: int, temperature: float = 0.5,
-                    timeout_s: int = DEFAULT_LLM_TIMEOUT_S) -> str:
-    """Call /v1/chat/completions and return the message content."""
+                    timeout_s: int = DEFAULT_LLM_TIMEOUT_S,
+                    reasoning_effort: str | None = None) -> str:
+    """Call /v1/chat/completions and return the message content.
+
+    ``reasoning_effort`` is forwarded when set. The verification fixer
+    disables thinking: a reasoning model can otherwise spend the whole
+    token budget on chain-of-thought and return no JSON at all.
+    """
     url = f"{base_url.rstrip('/')}/v1/chat/completions"
     payload = {
         "model": model,
@@ -2025,6 +2031,8 @@ def chat_completion(base_url: str, model: str, system: str, user: str,
             },
         },
     }
+    if reasoning_effort is not None:
+        payload["reasoning_effort"] = reasoning_effort
     try:
         data = _post_json(url, payload, timeout_s)
     except LlmError as exc:

@@ -276,7 +276,11 @@ Runtime notes:
 - llama-swap must be running. No API key and no separate server.
 - `qwen-35B-A3B` is a chat model and thinks by default; the tool strips
   `reasoning_content`/`reasoning_details` and budgets tokens for reasoning
-  plus the answer. Thinking is left on.
+  plus the answer. Thinking is left on for generation. The verification
+  fixer explicitly sends `reasoning_effort: "none"` instead: it only
+  rewrites a bounded card/script, and leaving thinking on there can
+  consume the full 8000-token budget before any JSON is emitted, which
+  produced `output_truncated` on fixes.
 - The 35B is large/exclusive relative to `qwen3_tts` on this machine; a
   generation can evict the TTS model, and the first call after a load can
   take ~20 s. That is acceptable for text generation, not latency-critical
