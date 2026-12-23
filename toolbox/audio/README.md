@@ -26,9 +26,13 @@ no separate server — swap must be running.
 | `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving, VoiceDesign `instruct` synthesis |
 | `voice_common.py` | shared primitives: WAV validation, slugify, language detection, multipart/model HTTP, atomic writes |
 | `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
+| `voice_design.py` | Hermes-free workflow: request normalization, LLM schemas, description/identity/script composition, auto/decision checks, kev client, fix loop |
+| `prompts/voice_design_llm_prompts.md`, `prompts/voice_design_ver_prompts` | readable LLM prompt templates and verification question specs |
 | `skills/voice-design/SKILL.md` | the agent-side orchestrator: four steps/gates, inputs, delivery, iteration, limits |
 | `skills/voice-design/references/*.md` | description, linguistic-identity, script, and verification rules |
 | `skills/voice-design/schema/*.json` | complete JSON Schema contracts: workflow, four description types, identity, script, verification report, and character card |
+| `docs/voice-design.md` | overview of voice-design features, flow, contracts, verification, delivery, configuration, and code map |
+| `docs/voice-registration.md` | clone_voice pipeline and voice-registration standards |
 
 `audiobook.py`, `voice_common.py` and `clone_voice.py` import no Hermes code
 and no third-party package — plain `urllib`, `wave`, `json`, `file I/O`.
@@ -133,12 +137,21 @@ python3 tests/test_voice_design_deliver.py
 inputs, argument validation, and the `instruct` payload. No network, no swap.
 
 ```bash
+python3 tests/test_voice_design.py
+```
+
+`test_voice_design` covers request normalization/random gates, LLM schemas,
+description/identity/script composition, auto checks, decision questions,
+and report/loop behavior with injectable fakes. No network, no swap.
+
+```bash
 python3 tests/test_voice_design_skill.py
 ```
 
 `test_voice_design_skill` covers the skill files and key rules, the
-`register(ctx)` skill registration, and the four references (description
-gates/rules, ten traits/template, script matrix/BAD-GOOD/checklist,
+`register(ctx)` skill registration, the schema folder/required keys/
+cross-references, and the four references (description gates/rules, ten
+traits/template, script matrix/BAD-GOOD/checklist,
 verification D1–D7/N1–N9/decider/set phrases). No network, no swap.
 
 ## Install and verify
@@ -146,7 +159,7 @@ verification D1–D7/N1–N9/decider/set phrases). No network, no swap.
 ```bash
 hermes plugins install "file:///mnt/AI/Projects/toolbox#toolbox/audio" --force --enable
 hermes plugins validate toolbox/audio
-diff -r --exclude=__pycache__ ~/.hermes/plugins/toolbox-audio toolbox/audio
+diff -r --exclude=__pycache__ ~/.hermes/profiles/dev/plugins/toolbox-audio toolbox/audio
 ```
 
 The install clones from git HEAD, so **commit before installing**. `--force`

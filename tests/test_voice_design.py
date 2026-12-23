@@ -182,6 +182,23 @@ def test_random_requires_use_case():
         vd.normalize_request({"random": "random_full"})
 
 
+def test_random_full_maps_to_both():
+    req = vd.normalize_request({"random": "random_full", "use_case": "monologue"})
+    assert req["type"] == "both"
+
+
+def test_random_emotion_modes_do_not_require_emotion_instruction():
+    for mode in ("random_full", "random_both", "random_with_emotion"):
+        req = vd.normalize_request({"random": mode, "use_case": "monologue"})
+        assert req["type"] in ("with_emotion", "both")
+        assert not req.get("emotion_instruction")
+
+
+def test_non_random_requires_emotion_instruction():
+    with pytest.raises(vd.InputError):
+        vd.normalize_request({"type": "both", "use_case": "monologue"})
+
+
 # ── auto checks ───────────────────────────────────────────────────────
 
 

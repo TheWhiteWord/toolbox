@@ -97,7 +97,7 @@ TYPES = ("quality", "with_context", "with_emotion", "both")
 USE_CASES = ("conversational", "monologue", "reading")
 LENGTHS = ("short", "medium", "long")
 RANDOM_MODES = {
-    "random_full": "quality",
+    "random_full": "both",
     "random_quality": "quality",
     "random_with_context": "with_context",
     "random_with_emotion": "with_emotion",
@@ -355,9 +355,9 @@ def normalize_request(raw: dict) -> dict:
 
     if req["type"] in ("with_emotion", "both"):
         instruction = req.get("emotion_instruction")
-        if not _non_empty_str(instruction):
+        if not random_mode and not _non_empty_str(instruction):
             raise InputError("with_emotion/both require emotion_instruction")
-        if str(instruction).strip().lower() in {
+        if not random_mode and str(instruction).strip().lower() in {
             "some emotion", "emotion", "emotions", "an emotion",
         }:
             raise InputError("emotion_instruction must name an emotion or a progression")

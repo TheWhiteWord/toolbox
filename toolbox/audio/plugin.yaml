@@ -1,6 +1,6 @@
 manifest_version: 2
 name: toolbox-audio
-version: 0.8.2
+version: 0.8.3
 description: "Agent tools on llama-swap's audio models. tts_audiobook: long-file high-quality speech. tts_read: fast CPU read-to-file. clone_voice: install a new clone voice from a WAV reference clip. voice_design: compose a description/identity/script and optionally verify/refine it with kev. voice_design_deliver: synthesize the final script with Qwen3 TTS VoiceDesign and write <name>.wav plus a <name>.json character card. Bundled voice-design skill: the agent-side description → identity → script → verification flow. No API key; swap must be running."
 author: TWW
 homepage: "https://github.com/TheWhiteWord/toolbox"
