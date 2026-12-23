@@ -1,6 +1,6 @@
 # voice_design LLM prompts
 
-Human-readable runtime templates for the `voice_design` LLM calls. Replace the `@@TOKEN@@` placeholders at call time; the code never mutates these strings. The script use-case rules are appended from `docs/human_speech_rules.md` or `docs/monologue_rules.md` plus `docs/tecnhiques.md`. The fixer prompt carries the full workflow JSON, the original script prompt, and the verification set phrases; the kev verifier state carries only the compact request/description/identity/script + rubric.
+Human-readable runtime templates for the `voice_design` LLM calls. Replace the `@@TOKEN@@` placeholders at call time; the code never mutates these strings. The script use-case rules are appended from `docs/human_speech_rules.md` or `docs/monologue_rules.md` plus `docs/tecnhiques.md`. The fixer prompt carries a compact character card (request, description, identity, and the current target when relevant) plus the verification set phrases; it does not carry the generation prompt or provenance metadata. The kev verifier state carries only the compact request/description/identity/script + rubric.
 
 ## What each prompt is for
 
@@ -31,7 +31,7 @@ Human-readable runtime templates for the `voice_design` LLM calls. Replace the `
 | `@@OUTPUT_JSON@@` | The required output JSON shape |
 | `@@TYPE@@`, `@@USE_CASE@@`, `@@LENGTH@@`, `@@DEPTH_CELL@@` | The locked script request fields |
 | `@@TYPE_RULES@@`, `@@USE_CASE_RULES@@` | The type/use-case rule text appended from the docs |
-| `@@TARGET@@`, `@@FAILED@@`, `@@FEEDBACK@@`, `@@PROMPT@@`, `@@ORIGINAL_JSON@@` | Fixer context |
+| `@@TARGET@@`, `@@FAILED@@`, `@@FEEDBACK@@`, `@@CHARACTER_CARD@@` | Fixer context |
 
 ## description / system
 
@@ -213,11 +213,8 @@ Failed checks: @@FAILED@@
 Feedback (set phrases):
 @@FEEDBACK@@
 
-Original script prompt:
-@@PROMPT@@
-
-Original JSON:
-@@ORIGINAL_JSON@@
+Character card (includes the current target when relevant):
+@@CHARACTER_CARD@@
 
 Return only the revision JSON.
 ```
@@ -778,10 +775,7 @@ Feedback (set phrases):
   "The script is too uniform and states a trait directly."
 ]
 
-Original script prompt:
-ORIGINAL SCRIPT PROMPT
-
-Original JSON:
+Character card (includes the current target when relevant):
 {
   "request": {
     "type": "both",
@@ -825,8 +819,7 @@ Original JSON:
     "communication_style": "one listener, intimate and unhurried",
     "social_adaptation": "comfortable alone, warm in small groups"
   },
-  "script": "Sample script for the fixer prompt.",
-  "meta": {}
+  "script": "Sample script for the fixer prompt."
 }
 
 Return only the revision JSON.

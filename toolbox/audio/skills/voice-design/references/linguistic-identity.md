@@ -140,8 +140,8 @@ an explicitly requested identity is still the ten traits, and
 ## Revision contract
 
 A revision targets specific traits (`humour`, `sentence_habits`, ...) or
-the whole identity, with the full JSON, the original inputs, and the
-flagged issues.
+the whole identity, with the character card (request, description,
+identity) and the flagged issues.
 
 - **Trait-level:** change only the flagged trait(s), preserve the other
   nine and the description; re-run the self-check; return the full

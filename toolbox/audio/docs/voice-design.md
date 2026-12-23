@@ -269,7 +269,9 @@ Runtime notes:
   TTS.
 - `kev_4b` is a decision model, not chat (`/v1/chat/completions` returns
   501). Verification uses `/v1/systemone`; kev has a compact 16k context,
-  while the fixer uses the full JSON/prompt/feedback with the 35B.
+  while the fixer receives a compact character card (request/description/
+  identity/current target) plus feedback and a higher 8000-token output
+  budget.
 - `qwen3_tts_vd` must exist in the swap config for delivery. Missing it
   is an error, not a fallback to `qwen3_tts`.
 - Code limits: input capped at 20,000 characters; audiobook chunks at

@@ -272,8 +272,9 @@ skipped.
 
 ## Revision contract
 
-A revision targets `script` (or `both`), carries the full JSON, the original
-prompt, and the failed-check issues.
+A revision targets `script` (or `both`), carries the character card
+(request/description/identity, plus the current target when relevant), and
+the failed-check issues.
 
 - **Script-only:** fix the flagged script issues; preserve the description,
   identity, locked request, and unrelated script content; re-run the

@@ -179,8 +179,9 @@ ends."
 
 ## Revision contract
 
-A revision targets `description` (or `both`), carries the full JSON, the
-original prompt, and the failed-check issues.
+A revision targets `description` (or `both`), carries the character card
+(request/description/identity, plus the current target when relevant), and
+the failed-check issues.
 
 - **Description-only:** preserve the request, locked fields, and all voice
   fields except those needed to fix the description; re-assemble one

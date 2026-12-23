@@ -531,6 +531,10 @@ def test_fix_loop_revises_script_and_passes():
     assert context["original"]["request"] == REQUEST
     assert context["original"]["description"] == DESCRIPTION
     assert context["original"]["identity"] == IDENTITY
+    assert context["original"]["script"] == SCRIPT
+    assert "prompt" not in context["original"]
+    assert "meta" not in context["original"]
+    assert context["max_tokens"] == 8000
     assert "D4a" in context["failed"]
     assert context["feedback"]
 
@@ -688,7 +692,7 @@ def test_handler_bad_args_do_not_raise(handler_env):
     assert result["code"] == "invalid_request"
 
 
-def test_handler_fixer_receives_full_json(handler_env, monkeypatch):
+def test_handler_fixer_receives_character_card(handler_env, monkeypatch):
     seen = {}
 
     def fake_fix(base_url, model, timeout_s):
@@ -718,6 +722,9 @@ def test_handler_fixer_receives_full_json(handler_env, monkeypatch):
     assert request["character"]["ethnicity"] == "American"
     assert request["character"]["context"] == "a kitchen at dawn"
     assert request["character"]["emotion"] == ["curiosity"]
+    assert "prompt" not in seen["original"]
+    assert "meta" not in seen["original"]
+    assert seen["max_tokens"] == 8000
     assert seen["feedback"]
 
 
@@ -730,13 +737,14 @@ def test_handler_missing_reading_is_hard_error(monkeypatch):
     assert result["code"] == "missing_reading_text"
 
 
-def test_fixer_prompt_includes_full_json(handler_env, monkeypatch):
+def test_fixer_prompt_includes_character_card_not_generation_prompt(handler_env, monkeypatch):
     seen = {}
 
     def fake_chat(base_url, model, system, user, schema, max_tokens,
                   temperature, timeout_s):
         seen["user"] = user
         seen["schema"] = schema
+        seen["max_tokens"] = max_tokens
         return json.dumps({"script": FIXED_SCRIPT})
 
     monkeypatch.setattr(vd, "chat_completion", fake_chat)
@@ -746,17 +754,21 @@ def test_fixer_prompt_includes_full_json(handler_env, monkeypatch):
         "failed": ["D4a"],
         "target": "script",
         "prompt": "ORIGINAL PROMPT",
-        "max_tokens": 4000,
+        "max_tokens": 8000,
         "temperature": 0.3,
     }
     revision = tool._fix_fn("http://127.0.0.1:8080", "fix-model", 5)(context)
     assert revision == {"script": FIXED_SCRIPT}
-    assert "ORIGINAL PROMPT" in seen["user"]
+    assert "ORIGINAL PROMPT" not in seen["user"]
+    assert '"prompt"' not in seen["user"]
+    assert '"meta"' not in seen["user"]
+    assert "Character card" in seen["user"]
     assert "D4a" in seen["user"]
     assert "The script does not express the requested emotion." in seen["user"]
     assert '"request"' in seen["user"]
     assert '"identity"' in seen["user"]
     assert "script" in seen["user"]
+    assert seen["max_tokens"] == 8000
     assert seen["schema"]["properties"]["script"]["type"] == "string"
 
 
@@ -790,6 +802,9 @@ def test_prompt_files_are_the_sources():
         vd.LLM_PROMPTS["fixer"]["system"]
     assert "@@SCHEMA@@" in vd.LLM_PROMPTS["description"]["system"]
     assert "@@TARGET@@" in vd.LLM_PROMPTS["fixer"]["user"]
+    assert "@@CHARACTER_CARD@@" in vd.LLM_PROMPTS["fixer"]["user"]
+    assert "@@PROMPT@@" not in vd.LLM_PROMPTS["fixer"]["user"]
+    assert "@@ORIGINAL_JSON@@" not in vd.LLM_PROMPTS["fixer"]["user"]
 
 
 def test_first_person_allows_language_use_phrases():
@@ -843,7 +858,7 @@ def test_fixer_prompt_comes_from_prompt_file(monkeypatch):
     monkeypatch.setattr(vd, "chat_completion", fake_chat)
     monkeypatch.setitem(
         vd.LLM_PROMPTS["fixer"], "user",
-        "SENTINEL @@TARGET@@ @@FAILED@@ @@FEEDBACK@@ @@PROMPT@@ @@ORIGINAL_JSON@@",
+        "SENTINEL @@TARGET@@ @@FAILED@@ @@FEEDBACK@@ @@CHARACTER_CARD@@",
     )
     context = {
         "original": payload(),
@@ -851,10 +866,11 @@ def test_fixer_prompt_comes_from_prompt_file(monkeypatch):
         "failed": ["D4a"],
         "target": "script",
         "prompt": "ORIGINAL PROMPT",
-        "max_tokens": 4000,
+        "max_tokens": 8000,
         "temperature": 0.3,
     }
     tool._fix_fn("http://127.0.0.1:8080", "fix-model", 5)(context)
     assert "SENTINEL" in seen["user"]
     assert "@@" not in seen["user"]
-    assert "ORIGINAL PROMPT" in seen["user"]
+    assert "ORIGINAL PROMPT" not in seen["user"]
+    assert "I keep the kitchen light on" in seen["user"]

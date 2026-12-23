@@ -479,16 +479,16 @@ def _fix_fn(base_url: str, model: str, timeout_s: int):
         schema = _fix_schema(target, type_)
         fixer = voice_design.LLM_PROMPTS["fixer"]
         system = voice_design.render_prompt(fixer["system"])
+        card = voice_design._fixer_card(original, target)
         user = voice_design.render_prompt(fixer["user"], {
             "TARGET": target,
             "FAILED": json.dumps(context.get("failed") or []),
             "FEEDBACK": json.dumps(context.get("feedback") or [], indent=2),
-            "PROMPT": context.get("prompt") or "",
-            "ORIGINAL_JSON": json.dumps(original, indent=2),
+            "CHARACTER_CARD": json.dumps(card, indent=2),
         })
         content = voice_design.chat_completion(
             base_url, model, system, user, schema,
-            context.get("max_tokens", 4000), context.get("temperature", 0.3),
+            context.get("max_tokens", 8000), context.get("temperature", 0.3),
             timeout_s,
         )
         try:

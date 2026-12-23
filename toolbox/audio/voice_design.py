@@ -106,6 +106,7 @@ RANDOM_MODES = {
 
 LENGTH_TARGETS = {"short": 38, "medium": 225, "long": 450}
 LENGTH_RANGES = {"short": (30, 50), "medium": (190, 270), "long": (390, 540)}
+FIXER_MAX_TOKENS = 8000
 
 VOICE_ACOUSTIC_REQUIRED = (
     "pitch", "timbre", "resonance", "texture",
@@ -1638,6 +1639,29 @@ def _target_for(failures: list[dict]) -> str | None:
     return None
 
 
+def _fixer_request(request: dict) -> dict:
+    """Locked request fields the fixer needs; drop generation-only fields."""
+    return {k: v for k, v in request.items() if k not in ("model", "seed")}
+
+
+def _fixer_card(payload: dict, target: str) -> dict:
+    """Build the minimal character card + current target for the fixer.
+
+    The fixer must know who the voice is and what it is revising. It does
+    not need the generation prompt, provenance metadata, or the whole
+    workflow serialized twice.
+    """
+    request = payload.get("request") or {}
+    card = {"request": _fixer_request(request)}
+    if payload.get("description") is not None:
+        card["description"] = payload["description"]
+    if payload.get("identity") is not None:
+        card["identity"] = payload["identity"]
+    if target in ("script", "both"):
+        card["script"] = payload.get("script")
+    return card
+
+
 def _apply_revision(payload: dict, revision: Any, target: str | None):
     if not isinstance(revision, dict):
         return payload, "fixer returned a non-object JSON value"
@@ -1749,12 +1773,11 @@ def run_verification(payload: dict, settings: dict, kev_fn, fix_fn,
                                         iterations, converged=False)
         feedback = [c.get("set_phrase") or "Verification failed." for c in failures]
         context = {
-            "original": payload,
+            "original": _fixer_card(payload, target),
             "feedback": feedback,
             "failed": [c["id"] for c in failures],
             "target": target,
-            "prompt": payload.get("prompt") or "",
-            "max_tokens": 4000,
+            "max_tokens": FIXER_MAX_TOKENS,
             "temperature": 0.3,
         }
         try:
