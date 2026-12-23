@@ -887,6 +887,17 @@ def test_chat_completion_reasoning_effort_reaches_payload(monkeypatch):
     assert seen["payload"]["reasoning_effort"] == "none"
 
 
+def test_chat_completion_treats_length_finish_as_truncated(monkeypatch):
+    def fake_post(url, payload, timeout_s):
+        return {"choices": [{"message": {"content": '{"script": "partial'},
+                            "finish_reason": "length"}]}
+
+    monkeypatch.setattr(vd, "_post_json", fake_post)
+    with pytest.raises(vd.LlmError) as excinfo:
+        vd.chat_completion("http://x", "m", "s", "u", {}, 100, 0.3, 5)
+    assert excinfo.value.code == "output_truncated"
+
+
 def test_prompt_files_are_the_sources():
     assert set(vd.LLM_PROMPTS) >= {"description", "identity", "script", "fixer"}
     for step in ("description", "identity", "script", "fixer"):

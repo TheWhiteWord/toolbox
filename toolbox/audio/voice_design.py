@@ -2049,9 +2049,13 @@ def chat_completion(base_url: str, model: str, system: str, user: str,
         finish = choice.get("finish_reason")
     except Exception as exc:  # noqa: BLE001
         raise LlmError("malformed chat response") from exc
-    if finish == "length" and not str(content).strip():
-        raise LlmError("output_truncated: max_tokens reached before content",
-                       code="output_truncated")
+    if finish == "length":
+        # A length finish can leave an empty string or a partial JSON object.
+        # Either way the structured output is incomplete; retry/reject it.
+        raise LlmError(
+            f"output_truncated: max_tokens reached after {len(str(content))} chars",
+            code="output_truncated",
+        )
     return str(content)
 
 
