@@ -141,45 +141,17 @@ def merge_wavs(chunks: list[bytes], silence_ms: int) -> bytes:
     return out.getvalue()
 
 
-def _speech_payload(model: str, text: str, voice: str | None,
-                    instruct: str | None) -> dict:
-    payload: dict = {"model": model, "input": text}
-    if voice:
-        payload["voice"] = voice
-    if instruct:
-        payload["instruct"] = instruct
-    return payload
-
-
-def _reject_voice_and_instruct(voice: str | None, instruct: str | None) -> None:
-    """VoiceDesign uses ``instruct``; clone/Base uses ``voice``.
-
-    The two are mutually exclusive. Sending both would leave the selected
-    voice vs. the instruction ambiguous (some engines let the instruction
-    win), so refuse the combination instead of guessing.
-    """
-    if voice and instruct:
-        raise ValueError(
-            "voice and instruct are mutually exclusive: use 'voice' for an "
-            "existing/clone voice or 'instruct' for VoiceDesign, not both"
-        )
-
-
 def speech(base_url: str, text: str, model: str = DEFAULT_MODEL,
-           voice: str | None = None, instruct: str | None = None,
-           timeout: int = _TIMEOUT) -> bytes:
+           voice: str | None = None, timeout: int = _TIMEOUT) -> bytes:
     """One ``POST /v1/audio/speech`` call; returns WAV bytes.
 
     Long text is fine on pocket_tts: the server chunks it at sentence
     boundaries and concatenates into one result (audiocpp model_specs,
     pocket_tts.md:146). No client-side split needed.
-
-    ``instruct`` is the Qwen3 VoiceDesign style/voice instruction. It is
-    omitted for Base/clone requests, whose voice comes from ``voice``.
-    ``voice`` and ``instruct`` are mutually exclusive.
     """
-    _reject_voice_and_instruct(voice, instruct)
-    payload = _speech_payload(model, text, voice, instruct)
+    payload: dict = {"model": model, "input": text}
+    if voice:
+        payload["voice"] = voice
     req = urllib.request.Request(
         f"{base_url}/v1/audio/speech",
         data=json.dumps(payload).encode("utf-8"),
@@ -226,24 +198,16 @@ def list_voices(base_url: str, model: str = DEFAULT_MODEL) -> list[str]:
 def synthesize_audiobook(base_url: str, text: str, *,
                           model: str = DEFAULT_MODEL,
                           voice: str | None = None,
-                          instruct: str | None = None,
                           batch_chars: int = DEFAULT_BATCH_CHARS,
                           silence_ms: int = DEFAULT_SILENCE_MS) -> bytes:
     """High-quality long-file read: split, synthesize each chunk in the same
-    voice, merge with a silence gap. Returns the merged WAV bytes.
-
-    ``voice`` and ``instruct`` are mutually exclusive: ``tts_audiobook``
-    passes a voice, ``voice_design`` passes an instruct without a
-    voice. Supplying both raises instead of letting the instruction override
-    the selected voice.
-    """
-    _reject_voice_and_instruct(voice, instruct)
+    voice, merge with a silence gap. Returns the merged WAV bytes."""
     chunks = split_text(text, batch_chars)
     if not chunks:
         raise ValueError("No text to synthesize.")
     # ponytail: sequential chunks — the model is one process behind swap;
     # parallelize only if a measured long render is too slow.
-    wavs = [speech(base_url, c, model, voice, instruct) for c in chunks]
+    wavs = [speech(base_url, c, model, voice) for c in chunks]
     return merge_wavs(wavs, silence_ms)
 
 

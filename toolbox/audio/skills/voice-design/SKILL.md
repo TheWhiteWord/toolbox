@@ -1,140 +1,54 @@
 ---
-name: voice-design
-description: Compose a Qwen3 TTS voice design by hand — a one-sentence description, a ten-trait linguistic identity, a single-speaker script, and verification — then synthesize the finished script with voice_design.
-metadata:
-  hermes:
-    tags:
-      - voice design
-      - TTS
-      - script
-      - audiobook
-    category: audio
+name: qwen3-tts-voice-designer
+description: Turn a chat prompt (zero to full character details) into a consistent, ready-to-use voice card, 25-50 word instruct, and spoken script, with optional toolbox:voice_design audio on explicit user request.
+version: 0.1.0
 ---
 
-# Voice design
+# Qwen3 TTS Voice Designer
 
-Use this when the user wants a character or narrator voice designed from
-scratch, when they want the description/identity/script split and its gates,
-or when they want to verify/refine an existing design. It is the agent-side
-path: you fill and check the pieces. `voice_design` synthesizes the final
-script and writes the WAV; it does not compose or verify.
+Convert a chat prompt into a consistent `{name}_card.md` voice profile, a single-sentence 25-50 word `instruct`, and a spoken `script`, with optional `toolbox:voice_design` audio synthesis only when the user explicitly requests it.
 
-Do not use this for:
+## Core Invariants
 
-- narrating existing text with an existing voice — use `tts_audiobook`
-  (GPU clone, long-form) or `tts_read` (pocket_tts, fast), with a voice id;
-  no instruction is sent.
-- installing a new clone — use `clone_voice`.
-- guaranteeing acoustic quality or listener preference — verification
-  checks text/design coherence, not the rendered voice.
+- Never skip a stage or draft downstream artifacts early.
+- Read only files permitted in the current stage's `reads_allowed` list in `skill.json`.
+- Enforce strict vocabulary isolation: each stage speaks only its own artifact terms.
+- Never synthesize audio via `toolbox:voice_design` unless the user explicitly asks for audio.
+- Store run artifacts under `HERMES_DESK_ROOT` (default `./DESK`) and deliver the final card to the configured output directory without hardcoded machine paths.
 
-## Flow
+## Control Loop
 
-| Step | Output | Gate | Reference |
-|---|---|---|---|
-| 1 Description | one sentence, 25–50 words, type-gated voice/context/emotion | report, get acceptance | [references/description.md](references/description.md) |
-| 2 Linguistic identity | ten traits + optional summary | report, get acceptance; skip for `reading` by default | [references/linguistic-identity.md](references/linguistic-identity.md) |
-| 3 Script | plain single-speaker text, length/emotion depth matched | report, get acceptance; `reading` uses bundled text | [references/script.md](references/script.md) |
-| 4 Verification | Q/decider/issues, pass/fail | independent; can run anytime; fix/loop | [references/verification.md](references/verification.md) |
+For each stage `1..5`:
+1. Check stage status via `scripts/stage.py`.
+2. Load only the stage's `refs` and input artifact using `skill_view(name='qwen3-tts-voice-designer', file_path='{ref}')` (or direct file read fallback).
+3. Produce the stage output using its matching template under `templates/`.
+4. Fill out `gate-checklist-{stage}.md` from `templates/checklist-{stage}.md` with verified observations.
+5. For Stage 2 (`lock: true`), lock each numbered section (`## 1.`, `## 2.`, ...) sequentially before moving to `## VERIFY` and `## COMPLETE`.
+6. Advance only when the gate checklist passes.
 
-Gates: do not start the next step until the previous fragment is reported
-and accepted, or the user explicitly says continue. Verification is not a
-gate that blocks the script step, but run it before the user tests or
-accepts; it can also be run independently at any point. If a step is
-skipped (`reading`), say why.
+## Stages
 
-## Inputs
+1. **Intake & Mode Lock** (`00-brief.md` -> `01-intake-locked.md`) — Lock `length`, `use_case`, `with_context`, `with_emotion`, and optional `name`.
+2. **Character & Voice Spec** (`01-intake-locked.md` -> `02-character-spec.md`, **section-locked**) — Define coherent `CORE` traits, 8 voice qualities, 10-trait `IDENTITY` + summary, and optional `CONTEXT`/`EMOTION` (max 3).
+3. **Instruct Composition** (`02-character-spec.md` -> `03-instruct.md`) — Write one 25-50 word plain-text `instruct` sentence.
+4. **Script Drafting** (`03-instruct.md` -> `04-draft-script.md`) — Draft the spoken script using general craft plus only the active use-case guide.
+5. **Audit & Card Assembly** (`04-draft-script.md` -> `05-voice-card.md`) — Audit counts and formatting, assemble `{name}_card.md`, handle cleanup, and gate optional audio.
 
-- `type`: `quality` (voice only), `with_context` (voice + role/setting),
-  `with_emotion` (voice + ordered single-word emotion list), `both` (all).
-- `use_case`: `conversational`, `monologue`, or `reading`.
-- `length`: `short` (~30–50 words), `medium` (~190–270), `long`
-  (~390–540); English for this iteration.
-- constraints: name/gender/age/ethnicity, context, and
-  `emotion_instruction` (needed for emotion types; 1-3 single-word entries
-  in temporal order, max 3). The description JSON carries the same ordered
-  list; transitions are expressed in the description text and script, not
-  in the list.
-- pins/random: if random, `use_case` is required; pins are optional.
-- `reading`: no script generation; use the bundled 216-word passage.
-  Description/identity are voice-spec parts and may be supplied; identity
-  is skipped by default, or generated and marked `used_by_script: false`.
+## Common Pitfalls
 
-Type recognition: voice quality/timbre/pace only → `quality`; a role or
-setting matters and should be embodied → `with_context`; a named emotion
-or emotional progression is the point → `with_emotion`; both →
-`both`. If ambiguous, ask one short question (persona/context, emotion, or
-both); do not guess and do not default to `both`. The type is locked once
-chosen.
+- Drafting character traits or script lines during Stage 1 intake.
+- Loading all three use-case guides in Stage 4 instead of only the active one.
+- Putting stage directions, markdown formatting, or multiple speakers inside the spoken script.
+- Exceeding 3 emotions in Stage 2 or drifting outside 25-50 words in Stage 3.
+- Running `toolbox:voice_design` automatically without explicit user request.
 
-## Output shape
+## Verification Checklist
 
-Build one workflow object for the design itself. The complete contract is
-`schema/workflow.schema.json`: request, description, identity, script, and
-optional prompt/meta. Use the type-specific description file that matches
-`request.type`: `schema/description.quality.schema.json`,
-`schema/description.with_context.schema.json`,
-`schema/description.with_emotion.schema.json`, or
-`schema/description.both.schema.json`. The identity contract is
-`schema/identity.schema.json`; the script envelope is
-`schema/script.schema.json`; verification reports use
-`schema/verification.schema.json`. The delivery tool takes the final
-description and script, not the full workflow, and writes only the WAV.
+- [ ] `skill.json` and `SKILL.md` frontmatter match (`qwen3-tts-voice-designer`, `0.1.0`).
+- [ ] Every stage's `refs` and `templates` exist and pass `scripts/validate_skill.py`.
+- [ ] Stage 2 uses `## 1.`..`## 4.` headings matching `lock_heading_pattern` (`^##\s+{num}\.`).
+- [ ] No hardcoded machine paths appear in any skill file.
 
-Do not add keys the type/schema does not allow. Keep description/identity/script
-immutable during later revisions except the target. Record a reading-only
-identity's `used_by_script: false` in your workflow meta, not inside the
-identity object.
+## Harness Configuration
 
-## Schemas
-
-All schema files are complete JSON Schema (draft 2020-12) documents with
-descriptions for every property. The `schema/README.md` index explains which
-file matches which artifact. Treat the schema as the contract, not as a
-shortcut: if a candidate fails its schema, fix the fragment before reporting
-it.
-
-## Delivery and existing voices
-
-After the design is accepted, `voice_design` takes `name`, `description`,
-and `script`, and writes `<slug>.wav` under the plugin `output_dir` (default
-`~/Music`; override per call). It returns the audio path only; it writes no
-JSON card. It uses `qwen3_tts_vd` with the description as `instruct` and no
-`voice`. Delivery requires a `qwen3_tts_vd` swap entry; if it is missing,
-the tool errors, it does not fall back to a clone.
-
-If the user wants an existing voice instead, do not use the delivery tool:
-use `tts_audiobook` (or `tts_read`) with the script and a voice id. It
-sends `voice` only, never `instruct`; the design describes the designed
-voice, not that voice. Keep the voice/instruct split: never pass both to
-the helpers.
-
-## Iteration
-
-After a user test, change one dimension per generation: one trait, one
-emotion beat, one section, or one description adjective. Preserve locked
-fields, description/identity, and unrelated script content. Fix only
-flagged verification issues, re-check, and re-verify. If a fix requires a
-locked field or unrelated content, report the conflict instead of
-silently changing it.
-
-## Limits
-
-English only. One description sentence, 25–50 words. Max 3 emotions; a
-list is an ordered progression. One script speaker; no labels, stage
-directions, markdown, or JSON. No script/first-person in description or
-in identity; no acoustic terms in identity. Verification is text/workflow
-coherence, not acoustic quality or listener preference. Content
-responsibility stays with the caller.
-
-## References
-
-- [description](references/description.md) — type gates, field table, one
-  sentence/word count, vague ban, schema contract, revision contract.
-- [linguistic identity](references/linguistic-identity.md) — ten traits,
-  fill-in template, consistency/contradiction rules, no script/acoustics,
-  identity schema.
-- [script](references/script.md) — length/emotion matrix, type/use-case
-  rules, craft rules, BAD/GOOD, composition template, checklist, script schema.
-- [verification](references/verification.md) — auto checks, D1–D7/N1–N9,
-  thresholds/decider format, set phrases, loop, reading path, verification schema.
+Primary harness settings live in `skill.json` (`harness.primary: hermes`, `ref_loader_tool: skill_view`, `runs_root_env: HERMES_DESK_ROOT`, `default_runs_root: ./DESK`).

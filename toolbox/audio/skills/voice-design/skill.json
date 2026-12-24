@@ -1,0 +1,214 @@
+{
+  "$schema": "./schema/skill.schema.json",
+  "schema_version": "1.0",
+  "skill": {
+    "name": "qwen3-tts-voice-designer",
+    "title": "Qwen3 TTS Voice Designer",
+    "version": "0.1.0",
+    "description": "Turn a chat prompt (zero to full character details) into a consistent, ready-to-use voice card, 25-50 word instruct, and spoken script, with optional toolbox:voice_design audio on explicit user request.",
+    "author": "gated-skill-builder",
+    "license": "MIT",
+    "tags": [
+      "tts",
+      "qwen3",
+      "voice-design",
+      "scriptwriting",
+      "character"
+    ]
+  },
+  "harness": {
+    "primary": "hermes",
+    "skill_name": "qwen3-tts-voice-designer",
+    "ref_loader_tool": "skill_view",
+    "ref_loader_syntax": "skill_view(name='{skill_name}', file_path='{ref}')",
+    "runs_root_env": "HERMES_DESK_ROOT",
+    "default_runs_root": "./DESK",
+    "allow_cli_fallback": true,
+    "allow_yaml_manifest": true
+  },
+  "conventions": {
+    "task_list_file": "task-list.md",
+    "brief_file": "00-brief.md",
+    "checklist_pattern": "gate-checklist-{stage}.md",
+    "approval_file_pattern": "approval-stage-{stage}.md",
+    "default_autonomy": true,
+    "generate_index": true,
+    "index_filename": "INDEX.md",
+    "extra_dirs": []
+  },
+  "stages": [
+    {
+      "id": 1,
+      "name": "Intake & Mode Lock",
+      "reference_need": "LOW",
+      "input": "00-brief.md",
+      "output": "01-intake-locked.md",
+      "refs": [
+        "references/intake-rules.md"
+      ],
+      "checklist": "templates/checklist-1.md",
+      "templates": [
+        "templates/intake-locked.md",
+        "templates/checklist-1.md"
+      ],
+      "lock": false,
+      "pause_for_approval": false,
+      "reads_allowed": [
+        "00-brief.md",
+        "references/intake-rules.md",
+        "templates/intake-locked.md",
+        "templates/checklist-1.md"
+      ],
+      "reads_forbidden": [
+        "02-character-spec.md",
+        "03-instruct.md",
+        "04-draft-script.md",
+        "05-voice-card.md",
+        "references/character-voice-rules.md",
+        "references/instruct-rules.md",
+        "references/script-craft-rules.md",
+        "templates/voice-card.md"
+      ],
+      "purpose": "Collect and lock required parameters (length, use_case, with_context, with_emotion, optional name) before any creative drafting."
+    },
+    {
+      "id": 2,
+      "name": "Character & Voice Spec",
+      "reference_need": "HIGH",
+      "input": "01-intake-locked.md",
+      "output": "02-character-spec.md",
+      "refs": [
+        "references/character-voice-rules.md"
+      ],
+      "checklist": "templates/checklist-2.md",
+      "templates": [
+        "templates/character-spec.md",
+        "templates/checklist-2.md"
+      ],
+      "lock": true,
+      "lock_heading_pattern": "^##\\s+{num}\\.",
+      "pause_for_approval": false,
+      "reads_allowed": [
+        "01-intake-locked.md",
+        "references/character-voice-rules.md",
+        "templates/character-spec.md",
+        "templates/checklist-2.md"
+      ],
+      "reads_forbidden": [
+        "03-instruct.md",
+        "04-draft-script.md",
+        "05-voice-card.md",
+        "references/instruct-rules.md",
+        "references/script-craft-rules.md",
+        "references/use-case-conversational.md",
+        "references/use-case-monologue.md",
+        "references/use-case-reading.md",
+        "templates/voice-card.md"
+      ],
+      "purpose": "Build coherent core traits, 8 voice qualities, 10-trait identity with summary, and optional context and emotions (max 3)."
+    },
+    {
+      "id": 3,
+      "name": "Instruct Composition",
+      "reference_need": "MEDIUM",
+      "input": "02-character-spec.md",
+      "output": "03-instruct.md",
+      "refs": [
+        "references/instruct-rules.md"
+      ],
+      "checklist": "templates/checklist-3.md",
+      "templates": [
+        "templates/instruct.md",
+        "templates/checklist-3.md"
+      ],
+      "lock": false,
+      "pause_for_approval": false,
+      "reads_allowed": [
+        "02-character-spec.md",
+        "references/instruct-rules.md",
+        "templates/instruct.md",
+        "templates/checklist-3.md"
+      ],
+      "reads_forbidden": [
+        "04-draft-script.md",
+        "05-voice-card.md",
+        "references/script-craft-rules.md",
+        "references/use-case-conversational.md",
+        "references/use-case-monologue.md",
+        "references/use-case-reading.md",
+        "templates/voice-card.md"
+      ],
+      "purpose": "Synthesize the locked character spec into a single-sentence 25-50 word instruct fragment."
+    },
+    {
+      "id": 4,
+      "name": "Script Drafting",
+      "reference_need": "HIGH",
+      "input": "03-instruct.md",
+      "output": "04-draft-script.md",
+      "refs": [
+        "references/script-craft-rules.md",
+        "references/use-case-conversational.md",
+        "references/use-case-monologue.md",
+        "references/use-case-reading.md"
+      ],
+      "checklist": "templates/checklist-4.md",
+      "templates": [
+        "templates/draft-script.md",
+        "templates/checklist-4.md"
+      ],
+      "lock": false,
+      "pause_for_approval": false,
+      "reads_allowed": [
+        "03-instruct.md",
+        "02-character-spec.md",
+        "references/script-craft-rules.md",
+        "references/use-case-conversational.md",
+        "references/use-case-monologue.md",
+        "references/use-case-reading.md",
+        "templates/draft-script.md",
+        "templates/checklist-4.md"
+      ],
+      "reads_forbidden": [
+        "00-brief.md",
+        "01-intake-locked.md",
+        "05-voice-card.md",
+        "templates/voice-card.md",
+        "templates/checklist-5.md"
+      ],
+      "purpose": "Draft the spoken script using general writing craft and only the active use-case guide or bundled reading passage."
+    },
+    {
+      "id": 5,
+      "name": "Audit & Card Assembly",
+      "reference_need": "MEDIUM",
+      "input": "04-draft-script.md",
+      "output": "05-voice-card.md",
+      "refs": [
+        "references/audit-rules.md"
+      ],
+      "checklist": "templates/checklist-5.md",
+      "templates": [
+        "templates/voice-card.md",
+        "templates/checklist-5.md"
+      ],
+      "lock": false,
+      "pause_for_approval": false,
+      "reads_allowed": [
+        "04-draft-script.md",
+        "03-instruct.md",
+        "02-character-spec.md",
+        "references/audit-rules.md",
+        "templates/voice-card.md",
+        "templates/checklist-5.md"
+      ],
+      "reads_forbidden": [
+        "00-brief.md",
+        "references/use-case-conversational.md",
+        "references/use-case-monologue.md",
+        "references/use-case-reading.md"
+      ],
+      "purpose": "Audit word counts and formatting, assemble the final voice card, and enforce cleanup and explicit-request audio rules."
+    }
+  ]
+}

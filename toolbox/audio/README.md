@@ -12,7 +12,7 @@ server — swap must be running.
 | `tts_audiobook` | `qwen3_tts` (GPU clone engine) | Long text, expressive read. Slow. |
 | `tts_read` | `pocket_tts` (CPU) | "Read this to me". Fast, never evicts the resident LLM. |
 | `clone_voice` | `qwen3_asr` + `qwen3_forced_aligner` + `qwen3_tts` | Register a WAV clip as a new clone voice (transcribe → align → install). |
-| `voice_design` | `qwen3_tts_vd` (VoiceDesign) | Takes a finished description/script; writes `<name>.wav`; returns the audio path. |
+| `voice_design` | `qwen3_tts_vd` (VoiceDesign) | Takes a VoiceDesign instruct and script; writes `<name>.wav`; returns the audio path. |
 
 ## Files
 
@@ -24,7 +24,7 @@ server — swap must be running.
 | `audiobook.py` | the TTS logic: sentence-aligned chunking, WAV merge, HTTP, safe saving |
 | `voice_common.py` | shared primitives: WAV validation, slugify, language detection, multipart/model HTTP, atomic writes |
 | `clone_voice.py` | the clone_voice pipeline: ASR → align → install, `prompt_text` upsert, swap capabilities edit, idempotency |
-| `voice_design.py` | the VoiceDesign schema/config/handler and synthesis (chunk/merge via `audiobook`) |
+| `voice_design.py` | self-contained VoiceDesign schema/config/handler/synthesis (chunking, merge, HTTP) |
 | `skills/voice-design/SKILL.md` | the agent-side orchestrator: four steps/gates, inputs, delivery, iteration, limits |
 | `skills/voice-design/references/*.md` | description, linguistic-identity, script, and verification rules |
 | `skills/voice-design/schema/*.json` | complete JSON Schema contracts: workflow, four description types, identity, script, and verification report |
@@ -53,8 +53,9 @@ agent → registry.dispatch
       → json.dumps({output_path, voice, chars, bytes})
 ```
 
-The audio handlers differ only in which synthesis path they take; everything
-else — input, config, voice, saving, error shaping — is shared behaviour.
+The audiobook/read handlers differ only in which synthesis path they take;
+everything else — input, config, voice, saving, error shaping — is shared
+behaviour. `voice_design` is its own module/config path.
 
 `clone_voice` (`tool.handle_clone_voice` → `clone_voice.register_voice`, with
 primitives from `voice_common`) is a separate path — transcribe → align →
@@ -63,10 +64,9 @@ install → register. It never renders speech; see
 contracts, the swap entry, and the reload behavior.
 
 `voice_design` (`voice_design.handle_voice_design` →
-`voice_design.synthesize_voice_design` → `audiobook.synthesize_audiobook`)
-sends the final script with the description as `instruct` to
-`qwen3_tts_vd`, writes `<slug>.wav`, and returns the audio path. It writes
-no JSON card.
+`voice_design.synthesize_voice_design`) sends the final script with the
+voice instruct as `instruct` to `qwen3_tts_vd`, writes `<slug>.wav`, and
+returns the audio path.
 
 The bundled `toolbox-audio:voice-design` skill is the agent-side path for
 description → linguistic identity → script → verification, with gates, and
@@ -131,7 +131,7 @@ python3 tests/test_voice_design.py
 ```
 
 `test_voice_design` covers `voice_design.py`'s WAV write, slug names,
-JSON-string inputs, argument validation, the `instruct` payload, and the
+override handling, argument validation, the `instruct` payload, and the
 audio-path-only return; it also asserts the handler/schema moved out of
 `tool.py`. No network, no swap.
 
@@ -209,9 +209,9 @@ reinstall/load.
   the common layer and add their own pipeline module/test, not grow a
   shared god-module.
 - **VoiceDesign has its own module.** `voice_design.py` owns the schema,
-  config, handler, and synthesis; `tool.py` stays the shared audiobook/read/
-  clone skin. This keeps the delivery path independent of the other tools
-  and matches the clone/audiobook module split.
+  config, handler, and synthesis, including chunking, merge, and HTTP;  tool.py` stays the shared
+  audiobook/read/clone skin. This keeps the delivery path independent of
+  the other tools.
 - **`clone_voice` provisions, it does not synthesize**, and it reaches the
   aligner only through `/upstream/<model>/...` while editing the swap
   config's `capabilities.voices` (backup + atomic replace). That config

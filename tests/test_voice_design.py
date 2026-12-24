@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from toolbox.audio import audiobook, tool, voice_design
+from toolbox.audio import tool, voice_design
 
 
 INSTRUCT = (
@@ -44,6 +44,7 @@ def _install(monkeypatch, tmp_path, calls, model="qwen3_tts_vd"):
 def test_voice_design_lives_outside_tool():
     assert not hasattr(tool, "handle_voice_design")
     assert not hasattr(tool, "SCHEMA_VOICE_DESIGN")
+    assert not hasattr(voice_design, "audiobook")
 
 
 def test_design_writes_wav_and_returns_path(monkeypatch, tmp_path):
@@ -65,7 +66,7 @@ def test_design_writes_wav_and_returns_path(monkeypatch, tmp_path):
     assert calls["model"] == "qwen3_tts_vd"
 
 
-def test_design_accepts_json_strings_and_overrides(monkeypatch, tmp_path):
+def test_design_honours_overrides(monkeypatch, tmp_path):
     calls = {}
     _install(monkeypatch, tmp_path, calls, model="custom_vd")
     out = tmp_path / "nested" / "out"
@@ -102,30 +103,20 @@ def test_design_bad_args_do_not_write(monkeypatch, tmp_path, args, needle):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_speech_payload_includes_instruct_only_when_given():
-    assert audiobook._speech_payload(
-        "model", "text", None, "a warm voice"
-    ) == {"model": "model", "input": "text", "instruct": "a warm voice"}
-    assert "instruct" not in audiobook._speech_payload(
-        "model", "text", "bella", None
-    )
-
-
-def test_synthesize_voice_design_passes_instruct(monkeypatch):
+def test_synthesize_voice_design_posts_instruct(monkeypatch):
     calls = {}
 
-    def fake_speech(base_url, text, model=None, voice=None, instruct=None,
-                    timeout=None):
+    def fake_speech(base_url, text, *, model, instruct, timeout):
         calls.update({
             "base_url": base_url,
             "text": text,
             "model": model,
-            "voice": voice,
             "instruct": instruct,
+            "timeout": timeout,
         })
         return b"WAV"
 
-    monkeypatch.setattr(audiobook, "speech", fake_speech)
+    monkeypatch.setattr(voice_design, "_speech", fake_speech)
 
     out = voice_design.synthesize_voice_design(
         "http://127.0.0.1:8080", "hello there", "a warm voice", model="m",
@@ -134,5 +125,5 @@ def test_synthesize_voice_design_passes_instruct(monkeypatch):
     assert out == b"WAV"
     assert calls["text"] == "hello there"
     assert calls["model"] == "m"
-    assert calls["voice"] is None
     assert calls["instruct"] == "a warm voice"
+    assert calls["base_url"] == "http://127.0.0.1:8080"

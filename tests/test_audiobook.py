@@ -221,24 +221,6 @@ def test_both_schemas_are_wellformed():
         assert schema["parameters"]["required"] == []
 
 
-def test_voice_and_instruct_are_mutually_exclusive():
-    calls = [
-        lambda: audiobook.synthesize_audiobook(
-            "http://127.0.0.1:8080", "hello", voice="clara", instruct="warm"
-        ),
-        lambda: audiobook.speech(
-            "http://127.0.0.1:8080", "hello", voice="clara", instruct="warm"
-        ),
-    ]
-    for call in calls:
-        try:
-            call()
-        except ValueError as exc:
-            assert "mutually exclusive" in str(exc)
-        else:
-            raise AssertionError("expected ValueError for voice+instruct")
-
-
 def test_tts_audiobook_sends_voice_without_instruct():
     original = (tool._config, tool.resolve_voice,
                 tool.synthesize_audiobook, tool.save_audio)
